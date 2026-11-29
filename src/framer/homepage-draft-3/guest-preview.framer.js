@@ -61,7 +61,7 @@ html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: h
     const instance = Symbol.for("admiralpark:guest-preview");
     if (window[instance]) { window[instance](); return; }
     const route = "/homepage-draft-3";
-    const digest = "11de218c48da6346f2ac40b89837005b4595b070dbe2149fe89974adc9bfb99f";
+    const digest = "f2a8e8b14fb34242e30c2bac0b4c75e196b2cec899738f59e8a27027c4e3f715";
     const key = "admiralpark:guest:" + digest.slice(0, 12);
     const root = document.documentElement;
     const locked = "data-admiral-guest-locked";
