@@ -502,6 +502,7 @@ const PORTRAIT_MEDIA = "https://cdn.jsdelivr.net/gh/UnbuiltMarket/admiral-park@d
 const PORTRAIT_PHONE = "(max-width: 767px) and (orientation: portrait)"
 const PORTRAIT_OPENING_VIDEO = `${PORTRAIT_MEDIA}/seq-01/portrait/lake-approach-take-2.mp4`
 const PORTRAIT_OPENING_STILL = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/aab029cbcc11fe6deb90ade8104db1a3f704d6e7/assets/videos/homepage/seq-01/portrait/lake-opening-still.webp"
+const PORTRAIT_ENDPOINTS = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/12ba31945d6a9b5f9b4ce660d35e569910d8b78c/assets/videos/homepage"
 const HOMEPAGE_MOBILE_VIDEO_BASE = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/9732c7ca8b8f9d8080af85619b6881c0d19ffadd/assets/videos/homepage"
 const ORBIT_CHECKPOINT_ASSETS = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/bfb2349cf8af7e6ae3f1c665ca67c984b82cf024/assets"
 const HOMEPAGE_CONNECTION_VERSION = "426c29f22325"
@@ -1069,14 +1070,15 @@ const homepageOrbitEntryStyles = `
 /* The landing still already shows the first orbit pose. Swap to the painted canvas
    in the same stage change so the glass underneath never shows through. */
 [data-admiral-homepage] [data-orbit-render-canvas] { visibility: hidden; }
-[data-admiral-homepage][data-homepage-stage="orbit"] [data-orbit-render-canvas][data-orbit-painted] { visibility: visible; }
+[data-admiral-homepage]:is([data-homepage-stage="orbit"], [data-orbit-handoff-ready]) [data-orbit-render-canvas][data-orbit-painted] { visibility: visible; }
+[data-phone-story-tuned][data-homepage-stage="orbit"] > [data-admiral-sequence] { visibility: hidden; }
 [data-orbit-image-fallback] { visibility: hidden; }
-[data-homepage-stage="orbit"] [data-orbit-image-fallback][src] { visibility: visible; }
+:is([data-homepage-stage="orbit"], [data-orbit-handoff-ready]) [data-orbit-image-fallback][src] { visibility: visible; }
 [data-orbit-image-only] [data-orbit-render-canvas] { opacity: 0; }
 [data-orbit-image-only][data-homepage-stage="orbit"] [data-orbit-render-canvas] { visibility: visible; }
 [data-orbit-image-pending] [data-orbit-mask-overlay] { visibility: hidden; }
 [data-orbit-dom-scene], [data-orbit-dom-overlays] { visibility: hidden; pointer-events: none; overflow: hidden; }
-[data-homepage-stage="orbit"][data-orbit-beauty-surface="image"] [data-orbit-dom-scene],
+:is([data-homepage-stage="orbit"], [data-orbit-handoff-ready])[data-orbit-beauty-surface="image"] [data-orbit-dom-scene],
 [data-homepage-stage="orbit"][data-orbit-highlight-surface="image"]:not([data-orbit-image-pending]) [data-orbit-dom-overlays] { visibility: visible; }
 [data-orbit-beauty-surface="image"] [data-orbit-render-canvas],
 [data-orbit-highlight-surface="image"] [data-orbit-mask-overlay] { opacity: 0 !important; }
@@ -8450,6 +8452,8 @@ export default function AdmiralHomepageStudio(
         return () => media.removeEventListener("change", select)
     }, [])
     const portraitFrameRef = React.useRef<HTMLCanvasElement>(null)
+    const portraitLakeHoldRef = React.useRef<HTMLImageElement>(null)
+    const portraitPoolHoldRef = React.useRef<HTMLImageElement>(null)
     const heroVideoRef = React.useRef<HTMLVideoElement>(null)
     const connectionVideoRef = React.useRef<HTMLVideoElement>(null)
     const heroEndLayerRef = React.useRef<HTMLImageElement>(null)
@@ -9500,6 +9504,7 @@ export default function AdmiralHomepageStudio(
             }
             if (next !== "orbitApproach" && next !== "connection" && next !== "handoff") delete root!.dataset.orbitPrepaint
             if (next !== "orbitApproach" && next !== "handoff" && next !== "orbit") delete root!.dataset.orbitArriving
+            if (next !== "handoff") delete root!.dataset.orbitHandoffReady
             currentStage = next
             invalidateOrbitLayout()
             root!.dataset.homepageStage = next
@@ -9517,6 +9522,18 @@ export default function AdmiralHomepageStudio(
             heroGeneration++
             hero?.destroy()
             hero = null
+        }
+        function clearPortraitHolds() {
+            for (const layer of [portraitLakeHoldRef.current, portraitPoolHoldRef.current]) {
+                if (!layer) continue
+                layer.style.opacity = "0"
+                layer.removeAttribute("src")
+            }
+            const canvas = portraitFrameRef.current
+            if (canvas && canvas.width > 1) {
+                canvas.width = 1
+                canvas.height = 1
+            }
         }
         function sequenceInput(event: Event) {
             if (homepageBlocked(event.target)) return false
@@ -9692,6 +9709,7 @@ export default function AdmiralHomepageStudio(
             setOrbitGroup(null)
             setGroupRequest(null)
             destroyHero()
+            clearPortraitHolds()
             releaseConnectionPreload()
             presentationProgress = 0
             applyPresentation()
@@ -9739,7 +9757,8 @@ export default function AdmiralHomepageStudio(
                 else publish()
             }
             const video = heroVideoRef.current
-            const endLayer = heroEndLayerRef.current, graphic = heroInfographicRef.current
+            const endLayer = portraitStoryActive ? portraitLakeHoldRef.current : heroEndLayerRef.current
+            const graphic = heroInfographicRef.current
             if (heroVideoUrl && video && endLayer && graphic) {
                 heroCanvas!.style.opacity = "0"
                 poster!.style.opacity = "1"
@@ -9747,8 +9766,10 @@ export default function AdmiralHomepageStudio(
                     video, poster: poster!, endLayer, graphic: portraitMedia ? undefined : graphic,
                     frameCanvas: portraitMedia ? portraitFrameRef.current : null,
                     keepOpeningStill: portraitMedia && portraitOpeningIntro,
+                    matchedEndpoint: portraitStoryActive ? "hold" : undefined,
                     url: openingFlight, fallbackUrl: portraitMedia ? openingFlight : heroVideoUrl,
-                    endPoster: heroEndPoster, graphicUrl: portraitMedia ? undefined : HOMEPAGE_HERO_INFOGRAPHIC,
+                    endPoster: portraitStoryActive ? PORTRAIT_ENDPOINTS + "/seq-01/portrait/lake-end-still.webp" : heroEndPoster,
+                    graphicUrl: portraitMedia ? undefined : HOMEPAGE_HERO_INFOGRAPHIC,
                     startAtEnd: atEnd, lastFrame: heroUrls.length - 1,
                     resumeWhenVisible: phone,
                     fadeExtension: () => fadeExtensionRef.current,
@@ -9797,13 +9818,19 @@ export default function AdmiralHomepageStudio(
             try {
                 await orbit.activate(frame, restoration)
                 if (disposed || token !== enterToken) return
-                if (holdLanding) {
-                    destroyHero()
-                    releaseConnectionPreload()
+                if (holdLanding && portraitStoryActive) {
+                    root!.setAttribute("data-orbit-handoff-ready", "")
+                    await afterHomepagePaint(signal)
+                    if (disposed || token !== enterToken) return
                 }
                 presentationProgress = 1
                 applyPresentation()
                 changeStage("orbit")
+                if (holdLanding) {
+                    destroyHero()
+                    releaseConnectionPreload()
+                    if (portraitStoryActive) clearPortraitHolds()
+                }
             } catch {
                 /* The orbit reports a visible retry state. The completed sequence remains visible. */
             }
@@ -9874,13 +9901,16 @@ export default function AdmiralHomepageStudio(
                     if (snapshot.state === "arrival") warmNextFilm(approachFlight)
                 }
             }
-            if (connectionVideoUrl && connectionVideo && heroEndLayerRef.current) {
+            const endLayer = portraitStoryActive ? portraitPoolHoldRef.current : heroEndLayerRef.current
+            if (connectionVideoUrl && connectionVideo && endLayer) {
                 heroCanvas!.style.opacity = "0"
                 poster!.style.opacity = "1"
                 hero = createHomepageHeroVideo({
-                    video: connectionVideo, poster: poster!, endLayer: heroEndLayerRef.current,
+                    video: connectionVideo, poster: poster!, endLayer,
                     frameCanvas: portraitMedia ? portraitFrameRef.current : null,
-                    url: connectionFlight, fallbackUrl: portraitMedia ? connectionFlight : connectionVideoUrl, endPoster: connectionEndPoster,
+                    matchedEndpoint: portraitStoryActive ? "hold" : undefined,
+                    url: connectionFlight, fallbackUrl: portraitMedia ? connectionFlight : connectionVideoUrl,
+                    endPoster: portraitStoryActive ? PORTRAIT_ENDPOINTS + "/seq-02/portrait/pool-end-still.webp" : connectionEndPoster,
                     preparedVideo: takeNextFilm(connectionFlight),
                     startAtEnd: false, lastFrame: connectionPlaybackUrls.length - 1,
                     resumeWhenVisible: phone,
@@ -9947,6 +9977,7 @@ export default function AdmiralHomepageStudio(
             setHeroState("loading")
             changeStage("orbitApproach")
             const generation = ++heroGeneration
+            const matchesV2Endpoint = portraitApproach.endsWith("/seq3-v2.mp4")
             let lastPaintAt: number | undefined, landingScheduled = false, filmProgress = 0
             function present(progress: number) {
                 if (progress === presentationProgress) return
@@ -9965,6 +9996,7 @@ export default function AdmiralHomepageStudio(
                     if (disposed || generation !== heroGeneration || currentStage !== "orbitApproach") return
                     if (reducedMedia.matches || skipLandingResize || now >= startedAt + duration) {
                         present(1)
+                        if (hero && "showMatchedEndpoint" in hero) hero.showMatchedEndpoint()
                         void activateOrbit(0)
                         return
                     }
@@ -9977,9 +10009,12 @@ export default function AdmiralHomepageStudio(
             void orbit.prepare(0).catch(() => {})
             hero = createHomepageHeroVideo({
                 video: connectionVideo, poster: poster!, endLayer: heroEndLayerRef.current,
-                url: approachFlight, fallbackUrl: portraitApproach || HOMEPAGE_ORBIT_APPROACH_VIDEO, endPoster: checkpointZeroPoster,
+                url: approachFlight, fallbackUrl: portraitApproach || HOMEPAGE_ORBIT_APPROACH_VIDEO,
+                endPoster: matchesV2Endpoint ? PORTRAIT_ENDPOINTS + "/seq-03/portrait/orbit-end-still.webp" : checkpointZeroPoster,
                 preparedVideo: takeNextFilm(approachFlight),
                 holdVideoForHandoff: !!portraitApproach,
+                matchedEndpoint: matchesV2Endpoint ? "handoff" : undefined,
+                canShowMatchedEndpoint: () => presentationProgress === 1,
                 startAtEnd: false, lastFrame: 1, fadeExtension: () => fadeExtensionRef.current,
                 resumeWhenVisible: phone,
                 onUpdate(snapshot) {
@@ -10595,6 +10630,7 @@ export default function AdmiralHomepageStudio(
                 clearApartmentDetails()
             }
             destroyHero()
+            clearPortraitHolds()
             releaseConnectionPreload()
             orbit?.destroy()
             abort.abort()
@@ -10605,6 +10641,7 @@ export default function AdmiralHomepageStudio(
             heroRoot.style.removeProperty("--admiral-flight-focal-x")
             delete root.dataset.orbitPrepaint
             delete root.dataset.orbitArriving
+            delete root.dataset.orbitHandoffReady
             refreshPresentation.current = () => {}
             actions.current = null
             delete (root as HTMLElement & { retryOrbit?: () => Promise<void> })
@@ -10913,6 +10950,7 @@ export default function AdmiralHomepageStudio(
     }
     const flightFocal = `var(--admiral-flight-focal-x, ${focalX}%) ${focalY}%`
     const flightPosterStyle = { ...posterStyle, objectPosition: flightFocal }
+    const portraitHoldStyle = { ...flightPosterStyle, opacity: 0, objectPosition: "center bottom" }
     return (
         <HomepageFadeContext.Provider value={fadeExtra}>
         <div
@@ -11027,10 +11065,6 @@ export default function AdmiralHomepageStudio(
                 }}
             >
                 <div data-flight-media="">
-                {portraitMedia && !staticRenderer && (
-                    <canvas ref={portraitFrameRef} data-portrait-frame="" aria-hidden="true" width={1} height={1}
-                        style={{ ...flightPosterStyle, visibility: stage === "orbit" ? "hidden" : "visible" }} />
-                )}
                 {portraitOpeningIntro && !directOrbitEntry && (stage === "opening" || stage === "approach") && (
                     <picture style={{ display: "contents" }}>
                         <source media={PORTRAIT_PHONE} srcSet={PORTRAIT_OPENING_STILL} />
@@ -11054,6 +11088,18 @@ export default function AdmiralHomepageStudio(
                     style={flightPosterStyle}
                 />
                 </picture>
+                {portraitStoryActive && !staticRenderer && (
+                    <>
+                        <img ref={portraitLakeHoldRef} data-portrait-sequence-end="lake"
+                            alt="" aria-hidden="true" decoding="async" draggable={false} style={portraitHoldStyle} />
+                        <img ref={portraitPoolHoldRef} data-portrait-sequence-end="pool"
+                            alt="" aria-hidden="true" decoding="async" draggable={false} style={portraitHoldStyle} />
+                    </>
+                )}
+                {portraitMedia && !staticRenderer && (
+                    <canvas ref={portraitFrameRef} data-portrait-frame="" aria-hidden="true" width={1} height={1}
+                        style={{ ...flightPosterStyle, visibility: stage === "orbit" ? "hidden" : "visible" }} />
+                )}
                 {heroVideoUrl && (!staticRenderer || startView === "opening") && (
                     <video
                         ref={heroVideoRef}
@@ -11077,7 +11123,7 @@ export default function AdmiralHomepageStudio(
                         style={{ ...flightPosterStyle, opacity: 0 }} />
                 )}
                 {heroVideoUrl && !staticRenderer && (
-                    <img ref={heroEndLayerRef} alt="" aria-hidden="true" draggable={false}
+                    <img ref={heroEndLayerRef} data-flight-end-still="" alt="" aria-hidden="true" draggable={false}
                         crossOrigin="anonymous" decoding="async" style={{ ...flightPosterStyle, opacity: 0 }} />
                 )}
                 {heroVideoUrl && (!staticRenderer || editorView === "building") && (
@@ -13684,6 +13730,23 @@ function sequenceEase(n: number) {
     return n * n * (3 - 2 * n)
 }
 
+function afterHomepagePaint(signal: AbortSignal) {
+    if (signal.aborted || document.hidden) return Promise.resolve()
+    return new Promise<void>(resolve => {
+        let frame = 0
+        const done = () => {
+            cancelAnimationFrame(frame)
+            clearTimeout(timer)
+            signal.removeEventListener("abort", done)
+            resolve()
+        }
+        // Give the incoming layer one real paint, even on slower compositors.
+        const timer = window.setTimeout(done, 100)
+        signal.addEventListener("abort", done, { once: true })
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(done) })
+    })
+}
+
 /** Advance smoothly between the 24 fps approach film's confirmed pictures.
  * The window can lead by at most one film frame, including on a silent stall.
  */
@@ -13959,6 +14022,8 @@ function createHomepageHeroVideo(options: {
     preparedVideo?: ReturnType<typeof prepareFlightVideo>
     holdVideoForHandoff?: boolean
     keepOpeningStill?: boolean
+    matchedEndpoint?: "hold" | "handoff"
+    canShowMatchedEndpoint?: () => boolean
     endPoster: string
     graphicUrl?: string
     startAtEnd: boolean
@@ -14023,7 +14088,7 @@ function createHomepageHeroVideo(options: {
         if (animations.get(layer) === animation) animations.delete(layer)
     }
     function prepareEndPoster() {
-        if (options.frameCanvas) return Promise.resolve(true)
+        if (options.frameCanvas && !options.matchedEndpoint) return Promise.resolve(true)
         if (!endReady) {
             endLayer.src = options.endPoster
             endReady = new Promise<boolean>((resolve) => {
@@ -14036,6 +14101,13 @@ function createHomepageHeroVideo(options: {
             })
         }
         return endReady
+    }
+    function showMatchedEndpoint() {
+        if (!options.matchedEndpoint || endStatus !== true ||
+            (options.canShowMatchedEndpoint && !options.canShowMatchedEndpoint())) return false
+        if (options.matchedEndpoint === "hold") endLayer.style.zIndex = "1"
+        endLayer.style.opacity = "1"
+        return true
     }
     function prepareGraphic() {
         if (!graphicReady && graphic && options.graphicUrl) {
@@ -14299,8 +14371,12 @@ function createHomepageHeroVideo(options: {
                 if (!ctx) return fail()
                 canvas.width = video.videoWidth
                 canvas.height = video.videoHeight
-                ctx.drawImage(video, 0, 0)
-                done(true)
+                try {
+                    ctx.drawImage(video, 0, 0)
+                    done(true)
+                } catch {
+                    done(false)
+                }
             }
             const timer = window.setTimeout(fail, loadLimitMs)
             for (const event of events) video.addEventListener(event, capture)
@@ -14319,7 +14395,10 @@ function createHomepageHeroVideo(options: {
         video.pause()
         // A failed or hung image must not turn a partial video frame into an arrival.
         // Keep retry/skip available if neither endpoint is presentable.
-        const ready = options.frameCanvas ? await holdFinalFrame(options.frameCanvas) : await prepareEndPoster()
+        const matched = !!options.matchedEndpoint && await prepareEndPoster()
+        const ready = matched || (options.frameCanvas
+            ? await holdFinalFrame(options.frameCanvas)
+            : !options.matchedEndpoint && await prepareEndPoster())
         if (signal.aborted) return
         if (!ready && !hasVideoEndpoint) {
             endReady = undefined
@@ -14329,8 +14408,17 @@ function createHomepageHeroVideo(options: {
             publish()
             return
         }
-        if (ready && !options.frameCanvas && !options.holdVideoForHandoff)
+        if (matched && showMatchedEndpoint()) {
+            if (options.frameCanvas && options.frameCanvas.width > 1) {
+                options.frameCanvas.width = 1
+                options.frameCanvas.height = 1
+            }
+            await afterHomepagePaint(signal)
+        } else if (ready && options.matchedEndpoint === "hold") {
+            await afterHomepagePaint(signal)
+        } else if (ready && !options.frameCanvas && !options.holdVideoForHandoff) {
             await fade(endLayer, 1, instant ? 0 : 300)
+        }
         if (signal.aborted) return
         if (ready && !options.holdVideoForHandoff) {
             if (options.frameCanvas) video.style.opacity = "0"
@@ -14389,6 +14477,7 @@ function createHomepageHeroVideo(options: {
             presentedTime = metadata.mediaTime
             if (mediaStatus === "ready" && !video.paused && !video.seeking) revealPlayback()
             recordProgress()
+            if (length() - presentedTime <= 1 / 24 + .003) showMatchedEndpoint()
             videoFrameRequest = video.requestVideoFrameCallback(frame)
         }
         videoFrameRequest = video.requestVideoFrameCallback(frame)
@@ -14448,6 +14537,7 @@ function createHomepageHeroVideo(options: {
             }, { signal })
         }
         void prepareVideo()
+        if (options.matchedEndpoint) void prepareEndPoster()
     } else {
         poster.addEventListener("load", prepare, { signal })
         if (poster.complete) prepare()
@@ -14456,6 +14546,7 @@ function createHomepageHeroVideo(options: {
     return {
         start,
         reverse() {},
+        showMatchedEndpoint,
         skip: () => { void finish("arrival", true) },
         async leave(onComplete: () => void) {
             if (!finished || leaving || signal.aborted) return
@@ -14492,8 +14583,12 @@ function createHomepageHeroVideo(options: {
             animations.clear()
             video.pause()
             video.style.opacity = "0"
-            endLayer.style.opacity = "0"
-            endLayer.removeAttribute("src")
+            if (options.matchedEndpoint === "hold") endLayer.style.zIndex = ""
+            // The finished portrait stays as the backing layer for the next film.
+            if (!(options.matchedEndpoint === "hold" && finished && endStatus === true)) {
+                endLayer.style.opacity = "0"
+                endLayer.removeAttribute("src")
+            }
             if (graphic) {
                 graphic.style.opacity = "0"
                 graphic.setAttribute("aria-hidden", "true")

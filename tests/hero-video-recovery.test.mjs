@@ -76,6 +76,7 @@ function flight(t, options = {}) {
         matchMedia: () => new EventTarget(), getComputedStyle: layer => layer.style,
         requestAnimationFrame: () => 0, cancelAnimationFrame() {},
         sequenceClamp: value => Math.max(0, Math.min(1, value)),
+        afterHomepagePaint: options.waitForPaint ?? (() => Promise.resolve()),
         prepareFlightVideo: fetchVideo,
     });
     const controller = createPlayer({
@@ -83,6 +84,8 @@ function flight(t, options = {}) {
         lastFrame: 63, startAtEnd: false, fadeExtension: () => 0, preparedVideo: options.prepared,
         resumeWhenVisible: options.resumeWhenVisible,
         holdVideoForHandoff: options.holdVideoForHandoff,
+        matchedEndpoint: options.matchedEndpoint,
+        canShowMatchedEndpoint: options.canShowMatchedEndpoint,
         onUpdate: snapshot => snapshots.push(snapshot),
     });
     t.after(() => controller.destroy());
@@ -151,6 +154,48 @@ test('the portrait approach holds the end frame until the orbit takes over', asy
     assert.deepEqual(f.releases, []);
     f.controller.destroy();
     assert.deepEqual(f.releases, ['flight.mp4']);
+});
+
+test('a matched portrait endpoint paints before unloading video and stays below the next film', async t => {
+    let commitPaint;
+    const f = flight(t, {
+        matchedEndpoint: 'hold',
+        waitForPaint: () => new Promise(resolve => { commitPaint = resolve; }),
+    });
+    await f.start();
+    f.move(4);
+    f.video.ended = true;
+    f.event('ended');
+    await setImmediate();
+    assert.equal(f.endLayer.style.opacity, '1');
+    assert.equal(f.endLayer.style.zIndex, '1');
+    assert.notEqual(f.state(), 'arrival');
+    assert.deepEqual(f.releases, []);
+    commitPaint();
+    await setImmediate();
+    assert.equal(f.state(), 'arrival');
+    assert.deepEqual(f.releases, ['flight.mp4']);
+    f.controller.destroy();
+    assert.equal(f.endLayer.style.opacity, '1');
+    assert.equal(f.endLayer.style.zIndex, '');
+});
+
+test('the matched orbit still waits until the portrait crop is aligned', async t => {
+    let aligned = false;
+    const f = flight(t, {
+        matchedEndpoint: 'handoff',
+        holdVideoForHandoff: true,
+        canShowMatchedEndpoint: () => aligned,
+    });
+    await f.start();
+    f.controller.skip();
+    await setImmediate();
+    assert.equal(f.state(), 'arrival');
+    assert.equal(f.endLayer.style.opacity, '0');
+    assert.equal(f.controller.showMatchedEndpoint(), false);
+    aligned = true;
+    assert.equal(f.controller.showMatchedEndpoint(), true);
+    assert.equal(f.endLayer.style.opacity, '1');
 });
 
 test('repeated waits and the seek itself do not postpone the 1.2-second landing', async t => {
