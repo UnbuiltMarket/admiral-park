@@ -2,8 +2,11 @@
 const { tree } = api
 const pageId = "augiA20Il"
 const desktopId = "WQLkyLRf1"
+const tabletId = "Ks6sPVsng"
 const phoneId = "zGk_oA50r"
 const contentId = "inhR9lgGq"
+const heroId = "e2rfciVkx"
+const formId = "FAJ0ekWp9"
 const sectionName = "Értékesítőink · főoldal"
 const jumpName = "Értékesítőink · főoldali hivatkozás"
 const linkStyleId = "sbdlcgSAV"
@@ -87,6 +90,13 @@ if (page?.path !== "/" || !page.children?.some(node => node.id === desktopId) ||
 
 // Use the existing public page's vertical content wrapper. The inquiry form stays in its original hero.
 tree.patch(contentId, { layout: "stack", stackDirection: "vertical", height: "auto" })
+// Keep the viewport-sized composition while letting short windows scroll through the entire form.
+for (const hero of [heroId, `${tabletId}${heroId}`]) {
+    tree.patch(hero, { height: "auto", minHeight: "100vh", padding: "85px 0px 16px 0px" })
+}
+tree.patch(`${phoneId}${heroId}`, { height: "auto", minHeight: "96vh", padding: "55px 0px 20px 0px" })
+tree.patch(`${phoneId}${formId}`, { width: "94%", maxWidth: "325px" })
+
 const section = ensure(contentId, "FrameNode", "public-inquiry-sales-section", {
     ...stack,
     name: sectionName,
@@ -211,4 +221,4 @@ const snippet = tree.getNodesOfTypes("CustomCodeNode").find(node => node.name ==
 if (snippet) tree.patch(snippet, snippetAttributes)
 else tree.insert("CustomCodeNode", "public-inquiry-sales-link-style", snippetAttributes)
 
-for (const breakpoint of [desktopId, "Ks6sPVsng", phoneId]) await tree.screenshot(breakpoint)
+for (const breakpoint of [desktopId, tabletId, phoneId]) await tree.screenshot(breakpoint)
