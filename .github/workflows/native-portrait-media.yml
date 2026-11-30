@@ -1,0 +1,35 @@
+name: Native Apple Safari portrait MP4 decode
+on:
+  push:
+    branches: [qa/native-safari-portrait-media-20261130]
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa/native-portrait-media
+      - name: Decode the three public portrait clips in Apple Safari
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safari-media"
+          sw_vers
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+          /usr/bin/safaridriver -p 4444 > "$RUNNER_TEMP/safari-media/safaridriver.log" 2>&1 &
+          driver=$!
+          trap 'kill "$driver" 2>/dev/null || true' EXIT
+          python3 -u qa/native-portrait-media/check.py "$RUNNER_TEMP/safari-media"
+      - name: Save native playback measurements
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-safari-portrait-mp4
+          path: ${{ runner.temp }}/safari-media/
+          if-no-files-found: error
+          retention-days: 7
