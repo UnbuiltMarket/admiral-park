@@ -48,7 +48,8 @@ class TourHandler(SimpleHTTPRequestHandler):
             remaining -= len(chunk)
 
 
+port = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 server = ThreadingHTTPServer(
-    ("127.0.0.1", 8765), functools.partial(TourHandler, directory=sys.argv[1])
+    ("127.0.0.1", port), functools.partial(TourHandler, directory=sys.argv[1])
 )
 server.serve_forever()

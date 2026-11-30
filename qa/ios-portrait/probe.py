@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 
 DRIVER = "http://127.0.0.1:4723"
-FIXTURE = "http://127.0.0.1:8765/homepage-draft-3/"
+FIXTURE = os.environ.get("IOS_FIXTURE_URL", "http://127.0.0.1:8765/homepage-draft-3/")
 OUTPUT = Path(os.environ.get("IOS_EVIDENCE_DIR", "."))
 REPORT = {"samples": {}, "errors": []}
 WATCH = """
@@ -44,6 +44,8 @@ return {
     screen:[screen.width,screen.height], layout:[document.documentElement.clientWidth,document.documentElement.clientHeight],
     viewport:{height:visual.height,width:visual.width,pageTop:visual.pageTop,offsetTop:low,scale:visual.scale},
     root:rootBox, article:articleBox, header:box(document.querySelector('.fixture-header')),
+    gardenHeadline:box(hero?.querySelector('[data-phone-sequence-story="garden"] h2')),
+    camera:box(hero?.querySelector('[data-orbit-render-canvas]')),
     topCrop:rootBox ? Math.max(0,low-rootBox.top) : null,
     articleVisible:articleBox ? Math.max(0,high-Math.max(low,articleBox.top)) : null,
     stage:hero?.dataset.homepageStage, sequence:hero?.dataset.activeSequence,
@@ -126,7 +128,7 @@ class Safari:
         self.capture(name + "-timeout")
         raise AssertionError(f"Safari did not reach {name}")
 
-    def swipe(self, start, end, horizontal=False):
+    def swipe(self, start, end, horizontal=False, dy=None):
         self.native()
         rect = self.call("GET","/window/rect")
         mid_x = rect["width"] * .5
@@ -134,6 +136,8 @@ class Safari:
         points = (start*rect["width"],mid_y,end*rect["width"],mid_y) if horizontal else (
             mid_x,start*rect["height"],mid_x,end*rect["height"]
         )
+        if dy is not None:
+            points = mid_x, mid_y, mid_x, mid_y + dy
         from_x, from_y, to_x, to_y = map(round, points)
         self.call("POST","/actions", {"actions":[{
             "type":"pointer", "id":"finger", "parameters":{"pointerType":"touch"},
@@ -158,6 +162,8 @@ def run():
         driver.wait("building", lambda state: state.get("stage") == "building")
         driver.swipe(.78,.48)
         driver.wait("garden", lambda state: state.get("garden"))
+        time.sleep(1.5)
+        driver.capture("garden-delayed")
         driver.swipe(.76,.48)
         driver.wait("seq03", lambda state: state.get("sequence") == "SEQ_03", timeout=12)
         driver.wait("orbit", lambda state: state.get("stage") == "orbit" and
@@ -165,14 +171,27 @@ def run():
         driver.swipe(.72,.3,horizontal=True)
         driver.wait("orbit-turned", lambda state: state.get("stage") == "orbit" and
             state.get("orbit") == "checkpoint" and state.get("frame") != "0")
-        driver.swipe(.80,.30)
+        driver.swipe(0,0,dy=-40)
+        time.sleep(.7)
+        driver.capture("orbit-short-up")
+        driver.swipe(0,0,dy=-105)
         time.sleep(.6)
-        driver.capture("orbit-to-article")
+        driver.capture("orbit-long-up")
         driver.swipe(.34,.79)
         time.sleep(.6)
         driver.capture("orbit-return")
         trusted = [event for state in REPORT["samples"].values() for event in state["touch"] if event["trusted"]]
         assert trusted, "Safari did not report trusted simulator touch input"
+        if os.environ.get("IOS_TEST_CANDIDATE") == "1":
+            samples = REPORT["samples"]
+            for name in ["garden", "garden-delayed", "orbit", "orbit-short-up"]:
+                state = samples[name]
+                assert state["topCrop"] <= 3 and state["articleVisible"] <= 3, (
+                    f"{name} cropped {state['topCrop']}px and showed {state['articleVisible']}px of the article"
+                )
+            assert samples["orbit-long-up"]["scrollY"] > samples["orbit-short-up"]["scrollY"] + 12, (
+                "The dedicated upward swipe must still navigate down the page"
+            )
     finally:
         try:
             driver.call("DELETE", "")

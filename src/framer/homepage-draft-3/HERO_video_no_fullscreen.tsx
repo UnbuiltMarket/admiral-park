@@ -805,8 +805,11 @@ interface AdmiralHomepageTrialProps {
     alt?: string
     style?: React.CSSProperties
 }
+type PhoneJourneyCuePhase = "opening" | "neighborhood" | "garden"
+
 interface HomepageActions {
     startOrbitApproach: () => void
+    advancePhoneCue: (phase: PhoneJourneyCuePhase) => void
     explore: () => void
     overview: () => void
     skip: () => void
@@ -9659,6 +9662,13 @@ export default function AdmiralHomepageStudio(
                   allowsPageScroll: () => studioEnabled.current && !fullscreen.geometryRef.current,
                   allowsVerticalTouchScroll: () => studioEnabled.current &&
                       pickerLatest.current.mobilePresentation && !fullscreen.geometryRef.current,
+                  exitToFollowingSection: () => {
+                      const distance = root.getBoundingClientRect().bottom
+                      if (distance > 0) window.scrollBy({
+                          top: distance,
+                          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+                      })
+                  },
                   snapDuration,
                   frameBlend: frameBlend / 100,
                   checkpointFadeSeconds,
@@ -10140,10 +10150,12 @@ export default function AdmiralHomepageStudio(
             mountHero(false)
         }
         function revealJourney() {
-            const box = root!.getBoundingClientRect()
-            if (homepageTourAligned(box)) return
+            if (homepageTourAligned(root!.getBoundingClientRect())) return true
             root!.scrollIntoView({ block: "start", behavior: "instant" })
-            if (isVisible()) setHostVisible(true)
+            const box = root!.getBoundingClientRect()
+            const visible = isVisible(box)
+            if (visible) setHostVisible(true)
+            return visible && homepageTourAligned(box)
         }
         function resetHome() {
             if (disposed || staticRenderer) return
@@ -10423,6 +10435,23 @@ export default function AdmiralHomepageStudio(
             else if (currentStage === "building") explore()
             else if (connectionLanded()) startOrbitApproach()
         }
+        function resumeHero() {
+            if (heroSnapshot.direction < 0) hero?.reverse()
+            else hero?.start()
+        }
+        function advancePhoneCue(phase: PhoneJourneyCuePhase) {
+            const matchesStage = phase === "opening" ? currentStage === "opening"
+                : phase === "neighborhood" ? currentStage === "building"
+                : connectionLanded()
+            if (disposed || document.hidden || !matchesStage || !revealJourney()) return
+            // Own the newly aligned page until the normal stage pin can take over.
+            const release = pinHomepagePage()
+            setHostAligned(true)
+            void afterHomepagePaint(signal).then(release)
+            resetTouchIntent()
+            if (phase === "opening") resumeHero()
+            else advanceJourney()
+        }
         function videoPlaying() {
             return !interruptedFlight() && ((!!heroVideoUrl && currentStage === "approach") ||
                 (!!connectionVideoUrl && currentStage === "connection" && !connectionLanded()) ||
@@ -10653,6 +10682,7 @@ export default function AdmiralHomepageStudio(
         )
         actions.current = {
             startOrbitApproach,
+            advancePhoneCue,
             explore: () => {
                 void explore()
             },
@@ -10665,10 +10695,7 @@ export default function AdmiralHomepageStudio(
                     hero?.skip()
                 }
             },
-            resumeHero: () => {
-                if (heroSnapshot.direction < 0) hero?.reverse()
-                else hero?.start()
-            },
+            resumeHero,
             orbit,
         }
         ;(
@@ -11592,11 +11619,7 @@ export default function AdmiralHomepageStudio(
             {phoneCuePhase && (
                 <button type="button" key={`cue-${phoneCuePhase}`} data-phone-journey-cue={phoneCuePhase}
                     aria-label={phoneCuePhase === "garden" ? "Tovább a 3D nézethez" : "Tovább a következő jelenetre"}
-                    onClick={() => {
-                        if (phoneCuePhase === "opening") actions.current?.resumeHero()
-                        else if (phoneCuePhase === "neighborhood") actions.current?.explore()
-                        else actions.current?.startOrbitApproach()
-                    }}>
+                    onClick={() => actions.current?.advancePhoneCue(phoneCuePhase)}>
                     <AdmiralScrollCue />
                 </button>
             )}
@@ -15979,6 +16002,8 @@ interface OrbitOptions {
     allowsPageScroll?: () => boolean
     /** Embedded phone swipes reserve the vertical axis for the document. */
     allowsVerticalTouchScroll?: () => boolean
+    /** Continue past the embedded phone tour on a deliberate upward camera swipe. */
+    exitToFollowingSection?: () => void
     /** Desktop image-width drags needed for a complete orbit. */
     dragTurnWidths?: number
     /** Desktop drag speed cap, independent of wheel and phone checkpoint moves. */
@@ -16022,6 +16047,7 @@ const orbitModulo = (value: number, size: number) =>
 
 // Touch picking and camera navigation share one tolerance in scene coordinates.
 const ORBIT_TOUCH_GESTURE_THRESHOLD = 12
+const ORBIT_CAMERA_EXIT_DISTANCE = 56
 const ORBIT_POINTER_DRAG_THRESHOLD = 8
 const ORBIT_WHEEL_RELEASE_MS = 340
 
@@ -16273,6 +16299,7 @@ function createOrbitPlayer(options: OrbitOptions) {
         y: number
         moved: boolean
         triggered: boolean
+        upwardPageSwipe?: boolean
         scrub?: {
             startPosition: number
             pointerX: number
@@ -17957,6 +17984,25 @@ function createOrbitPlayer(options: OrbitOptions) {
             dy = point.y - drag.y
         const verticalScroll = options.allowsVerticalTouchScroll?.()
         const horizontal = Math.abs(dx) > Math.abs(dy)
+        // Decide before the browser starts scrolling. A finger lifting after a
+        // small upward movement must leave the camera and its controls together.
+        const phoneCamera = verticalScroll && options.exitToFollowingSection &&
+            window.matchMedia("(orientation: portrait)").matches
+        if (phoneCamera && (window.visualViewport?.scale ?? 1) > 1.01) {
+            releaseDrag()
+            return
+        }
+        if (phoneCamera && (drag.upwardPageSwipe || (!drag.moved && dy < 0))) {
+            if (event.cancelable) event.preventDefault()
+            if (drag.upwardPageSwipe) return
+            const up = -dy
+            if (Math.max(up, Math.abs(dx)) < ORBIT_TOUCH_GESTURE_THRESHOLD) return
+            if (up >= Math.abs(dx) * 1.25) {
+                drag.upwardPageSwipe = drag.moved = true
+                return
+            }
+            if (Math.abs(dx) < up * 1.25) return
+        }
         if (!verticalScroll && event.cancelable) event.preventDefault()
         if (!drag.moved) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) < ORBIT_TOUCH_GESTURE_THRESHOLD) return
@@ -17976,8 +18022,14 @@ function createOrbitPlayer(options: OrbitOptions) {
 
     function onTouchEnd(event: TouchEvent) {
         if (!touchDragging || !drag || event.touches.length) return
+        const touch = event.changedTouches[0]
+        const exit = drag.upwardPageSwipe && touch?.identifier === drag.id &&
+            drag.y - touch.clientY >= ORBIT_CAMERA_EXIT_DISTANCE &&
+            drag.y - touch.clientY >= Math.abs(touch.clientX - drag.x) * 1.25 &&
+            inputAvailable() && options.allowsVerticalTouchScroll?.()
         if (drag.moved) lastInputAt = performance.now()
         releaseDrag()
+        if (exit) options.exitToFollowingSection?.()
     }
 
     function onTouchCancel() {
