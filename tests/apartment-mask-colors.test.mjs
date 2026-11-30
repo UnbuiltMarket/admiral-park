@@ -129,6 +129,7 @@ test('refreshing orbit data preserves the ID mapping even when the canonical apa
         ]);
         await Promise.all([
             cp(new URL('scripts/sync-orbit-apartments.mjs', root), join(fixture, 'scripts/sync-orbit-apartments.mjs')),
+            cp(new URL('scripts/write-public-apartment-feed.mjs', root), join(fixture, 'scripts/write-public-apartment-feed.mjs')),
             cp(new URL('scripts/apartment-mask-colors.mjs', root), join(fixture, 'scripts/apartment-mask-colors.mjs')),
             cp(new URL('scripts/published-floorplan.mjs', root), join(fixture, 'scripts/published-floorplan.mjs')),
             cp(new URL('assets/apartment-list/media-manifest.json', root), join(fixture, 'assets/apartment-list/media-manifest.json')),
