@@ -92,7 +92,7 @@ def run():
         phone.gesture_to("garden",lambda s:s.get("cue")=="garden" and s.get("stage")=="connection")
         phone.swipe(.70,.45)
         # Observe the last video while it is actually playing. Capture the live native chrome.
-        seq=phone.wait_state("seq03-playing",lambda s:s.get("sequence")=="SEQ_03", timeout=9)
+        phone.wait_state("seq03-playing",lambda s:s.get("seq03Playback") or s.get("sequence")=="SEQ_03" or s.get("stage")=="orbit", timeout=15)
         seq=phone.capture("seq03-playing")
         phone.wait_state("orbit-ready",lambda s:s.get("stage")=="orbit" and s.get("painted") and s.get("mask")=="ready")
         orb=phone.capture("orbit-ready")
@@ -155,8 +155,11 @@ def run():
             vp=playback["viewport"]
             JOURNEY["checks"]["seq03PlaybackViewportHeightError"]=abs(box["height"]-vp["height"])
             JOURNEY["checks"]["seq03PlaybackBottomUncovered"]=max(0,vp["top"]+vp["height"]-box["bottom"])
+            JOURNEY["checks"]["seq03PlaybackTopCropped"]=max(0,vp["top"]-box["top"])
         print("Checks",json.dumps(JOURNEY["checks"]),flush=True)
         assert JOURNEY["checks"]["trustedTouch"]
+        assert playback and 0<playback["time"]<3 and (OUT/"seq03-native-video-frame.png").is_file(), "Missing SEQ03 playback frame"
+        assert JOURNEY["checks"]["seq03PlaybackViewportHeightError"]<=3 and JOURNEY["checks"]["seq03PlaybackBottomUncovered"]<=3 and JOURNEY["checks"]["seq03PlaybackTopCropped"]<=3
         assert JOURNEY["checks"]["upwardReversalScrolled"] and JOURNEY["checks"]["downwardReversalScrolled"]
         assert abs(orb["gap"])<=3 and JOURNEY["checks"]["stageArticleSeamRange"]<=3
         assert JOURNEY["checks"]["maxCroppedOrUncoveredAtRest"]<=3
@@ -178,4 +181,8 @@ def run():
         except Exception: pass
 
 if __name__=="__main__":
-    run()
+    try:
+        run()
+    except Exception as exc:
+        (OUT/"failure.json").write_text(json.dumps({"reason":str(exc),"steps":list(JOURNEY["steps"])},indent=2),encoding="utf-8")
+        raise

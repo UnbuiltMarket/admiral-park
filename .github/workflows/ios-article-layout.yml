@@ -10,7 +10,7 @@ concurrency:
 jobs:
   safari:
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +27,7 @@ jobs:
           sim=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; versions=sorted((k for k in d if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True); phones=[r for k in versions for r in d[k] if "iPhone" in r["name"]]; phone=next((r for r in phones if r["name"] in ("iPhone 17","iPhone 16","iPhone 15")),phones[0]); print(phone["udid"])' "$RUNNER_TEMP/ios-devices.json")
           echo "IOS_SIM_UDID=$sim" >> "$GITHUB_ENV"
           xcrun simctl boot "$sim"
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$sim"
 
       - name: Prepare a loopback release fixture and native touch tooling
         shell: bash
@@ -55,7 +56,11 @@ jobs:
           appium=$!
           trap 'kill "$site" "$appium" 2>/dev/null || true' EXIT
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:4723/status >/dev/null && break; sleep 1; done
-          python3 -u qa/ios-portrait/layout-journey.py
+          if ! python3 -u qa/ios-portrait/layout-journey.py; then
+            # Only keep driver lifecycle lines. Appium command payloads stay on loopback.
+            rg -i 'simulator .*boot|booted in |WDA startup|Error Domain=|xcodebuild exited|failed to launch WebDriverAgent|Using device version' "$RUNNER_TEMP/ios-layout-appium.log" | cut -c1-400 | tail -80 >"$IOS_EVIDENCE_DIR/driver-startup.txt" || true
+            exit 1
+          fi
 
       - name: Keep screenshots and viewport measurements
         if: always()

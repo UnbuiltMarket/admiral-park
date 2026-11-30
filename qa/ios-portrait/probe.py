@@ -83,8 +83,9 @@ class Safari:
             "appium:newCommandTimeout":150,
             "appium:wdaLaunchTimeout":420000,
             "appium:wdaStartupRetries":1,
+            "appium:simulatorStartupTimeout":360000,
             "appium:showXcodeLog":True,
-        }}}, timeout=540)
+        }}}, timeout=960)
         self.id = result["sessionId"]
         self.prefix = "/session/" + self.id
         self.web_context = None
