@@ -1,12 +1,12 @@
 name: Safari tour release check
 on:
   push:
-    branches: [qa/safari-tour-20261130]
+    branches: [qa/safari-tour-macos15-20261130]
 permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
