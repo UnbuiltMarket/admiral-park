@@ -1,12 +1,13 @@
 // Public on-demand data for the same detail card used by the apartment list.
-// Source mapping: apartment-list/apartments.json -> data/apartment-details.json.
+// Publishes the detail feed and its legacy URL from one price-free projection.
 // Usage: node scripts/sync-apartment-details.mjs --source <canonical-apartments.json>
 // The canonical source is read only; source paths and reconciliation metadata are excluded.
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApartmentMaskColor } from './apartment-mask-colors.mjs';
 import { publishedPlanDimensions, usePublishedFloorplan } from './published-floorplan.mjs';
+import { publicApartmentFeedTargets, writePublicApartmentFeed } from './write-public-apartment-feed.mjs';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -120,14 +121,13 @@ export function createApartmentDetailDataset(source) {
 async function run() {
     const args = process.argv.slice(2), sourceFlag = args.indexOf('--source');
     assert(sourceFlag >= 0 && args[sourceFlag + 1] && args.length === 2, 'Usage: node scripts/sync-apartment-details.mjs --source <canonical-apartments.json>');
-    const sourcePath = resolve(args[sourceFlag + 1]), destination = new URL('../data/apartment-details.json', import.meta.url);
-    assert(sourcePath !== fileURLToPath(destination), 'Choose the canonical source JSON, not the public detail projection.');
+    const sourcePath = resolve(args[sourceFlag + 1]), targets = publicApartmentFeedTargets('apartment-details.json');
+    assert(targets.every(target => sourcePath !== fileURLToPath(target)), 'Choose the canonical source JSON, not the public detail projection.');
     const source = JSON.parse(await readFile(sourcePath, 'utf8'));
     const output = createApartmentDetailDataset(source), serialized = JSON.stringify(output) + '\n';
-    await mkdir(new URL('../data/', import.meta.url), { recursive: true });
-    await writeFile(destination, serialized, 'utf8');
+    await writePublicApartmentFeed(targets, serialized);
     const rooms = output.apartments.reduce((sum, apartment) => sum + apartment.roomList.length, 0);
     const markers = Object.values(output.roomLayouts).reduce((sum, layout) => sum + layout.markers.length, 0);
-    console.log(`Synced ${output.apartments.length} apartments, ${rooms} rooms and ${markers} plan markers to data/apartment-details.json (${Buffer.byteLength(serialized)} bytes). Source JSON was not changed.`);
+    console.log(`Synced ${output.apartments.length} apartments, ${rooms} rooms and ${markers} plan markers to both public detail URLs (${Buffer.byteLength(serialized)} bytes per file).`);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await run();

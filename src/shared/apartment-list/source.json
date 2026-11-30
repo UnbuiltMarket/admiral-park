@@ -2,19 +2,19 @@
   "schemaVersion": "2.0",
   "sourceProject": "admiral-park",
   "description": "Canonical list-only runtime. Apartment selection delegates to AdmiralApartmentDetailCard and reuses the loaded dataset.",
-  "updated": "2026-11-25",
+  "updated": "2026-11-30",
   "canonicalSources": {
     "app.js": {
-      "sha256": "ee98f7cd61607f80e2ba8dd6c0b17f6919246683cfdaeb781c955d533320ba84",
-      "bytes": 48425
+      "sha256": "a305b447e81a4b376a50321afac07a5ab04fc5461829fe11078f5b958d6bccb9",
+      "bytes": 48413
     },
     "styles.css": {
       "sha256": "2c1c05f8b61277a887c56a3c325bfb9806a6b0bac9d3c4255adaa925da5f2974",
       "bytes": 58208
     },
     "shell.html": {
-      "sha256": "c276bcf200d993d3aa9241b9d139c1ef8faafb02db90c0285b349408fe769b1b",
-      "bytes": 6158
+      "sha256": "d644fdd545f3b77ca5be2305bc1c7565b1b90e7328adf72691e8c5e6cf8e9f01",
+      "bytes": 6199
     },
     "../ui/frosted-button.js": {
       "sha256": "2461efcce3579cf83bcf5d6852aec3d5a5a5c5db9a48d1fb22e2a9f6dd1ad117",

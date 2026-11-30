@@ -60,6 +60,15 @@ function flight(t, options = {}) {
         pause() { this.paused = true; },
         load() {},
     });
+    const sourceWrites = [];
+    if (options.warmedNativeSource) {
+        let source = options.warmedNativeSource;
+        video.getAttribute = name => name === 'src' ? source : null;
+        Object.defineProperty(video, 'src', {
+            get: () => source,
+            set(value) { source = value; sourceWrites.push(value); },
+        });
+    }
     const playingOpacity = [];
     if (options.nativeSeekNeedsPlayback) {
         let currentTime = 0;
@@ -115,7 +124,7 @@ function flight(t, options = {}) {
     t.after(() => controller.destroy());
     const event = type => video.dispatchEvent(new Event(type));
     return {
-        video, endLayer, controller, event, requests, releases, doc, playingOpacity,
+        video, endLayer, controller, event, requests, releases, doc, playingOpacity, sourceWrites,
         state: () => snapshots.at(-1)?.state,
         move(time) { video.currentTime = time; event('timeupdate'); },
         present(time) { frame?.(0, {mediaTime:time}); },
@@ -123,6 +132,15 @@ function flight(t, options = {}) {
         async advance(ms) { t.mock.timers.tick(ms); await setImmediate(); },
     };
 }
+
+test('portrait playback reuses the warm native URL without adding a media fragment', async t => {
+    const f = flight(t, { frameCanvas: {}, warmedNativeSource: 'flight.mp4' });
+    await f.start();
+    assert.equal(f.video.src, 'flight.mp4');
+    assert.deepEqual(f.sourceWrites, []);
+    assert.deepEqual(f.requests, []);
+    assert.equal(f.video.playCalls, 1);
+});
 
 test('a restored flight aligns a native decoder that seeks to zero while paused', async t => {
     const f = flight(t, { frameCanvas: {}, nativeSeekNeedsPlayback: true, restoration: { state: 'moving', progress: .25 } });

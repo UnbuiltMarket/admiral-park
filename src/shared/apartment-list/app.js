@@ -203,7 +203,7 @@ function previewButton(a,item) {
 }
 
 function downloadLink(a) {
-  return `<span class="download-wrap"><button type="button" class="datasheet-link action-pill" data-download="${esc(a.id)}" aria-label="${esc(a.id)} lakás adatlapjának letöltése PDF formátumban" title="Lakásadatlap letöltése">${downloadIcon}<span>Adatlap</span></button></span>`;
+  return `<span class="download-wrap"><button type="button" class="datasheet-link action-pill" data-download="${esc(a.id)}" aria-label="Adatlap – ${esc(a.id)}, letöltés PDF formátumban" title="Lakásadatlap letöltése">${downloadIcon}<span>Adatlap</span></button></span>`;
 }
 function safeInquiryUrl(value) {
   if(typeof value!=='string'||!value.trim())return null;
@@ -245,7 +245,7 @@ async function copyInquiry(a) {
   }
 }
 function saveButton(a) { const saved=favorites.has(a.id); return `<button type="button" class="save-button ${saved?'is-saved':''}" data-save="${esc(a.id)}" aria-label="${esc(a.id)} ${saved?'eltávolítása a kedvencekből':'mentése a kedvencekhez'}" aria-pressed="${saved}">${svg('heart')}</button>`; }
-function compareToggle(a) { return `<button type="button" class="compare-toggle action-pill" data-compare="${esc(a.id)}" aria-label="${esc(a.id)} összehasonlítása" aria-pressed="${selected.has(a.id)}"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="${selected.has(a.id)?'m4 10 4 4 8-8':'M10 4v12M4 10h12'}" stroke="currentColor" stroke-width="1.2"/></svg><span>Összevetés</span></button>`; }
+function compareToggle(a) { return `<button type="button" class="compare-toggle action-pill" data-compare="${esc(a.id)}" aria-label="Összevetés – ${esc(a.id)}" aria-pressed="${selected.has(a.id)}"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="${selected.has(a.id)?'m4 10 4 4 8-8':'M10 4v12M4 10h12'}" stroke="currentColor" stroke-width="1.2"/></svg><span>Összevetés</span></button>`; }
 function rowArea(value) {
   return hasNumber(value) ? `<span class="area-number">${number.format(value)}</span> <span class="area-unit">m²</span>` : '<span class="value-missing">Nincs adat</span>';
 }

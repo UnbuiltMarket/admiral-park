@@ -1,7 +1,7 @@
 // Replacements applied by extract-apartment-card.mjs; the upstream list snapshot
 // remains read-only. Both list and orbit call this one shared export path.
 function downloadLink(a,large=false) {
-  return `<span class="download-wrap"><button type="button" class="datasheet-link action-pill${large?' datasheet-large footer-pill':''}" data-download="${esc(a.id)}" aria-label="${esc(a.id)} lakás adatlapjának letöltése PDF formátumban" title="Lakásadatlap letöltése">${downloadIcon}<span>Adatlap</span></button></span>`;
+  return `<span class="download-wrap"><button type="button" class="datasheet-link action-pill${large?' datasheet-large footer-pill':''}" data-download="${esc(a.id)}" aria-label="Adatlap – ${esc(a.id)}, letöltés PDF formátumban" title="Lakásadatlap letöltése">${downloadIcon}<span>Adatlap</span></button></span>`;
 }
 
 async function downloadDatasheet(id,trigger) {

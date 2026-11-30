@@ -29,7 +29,7 @@ test('the list keeps its Framer controls and can render on the server without fe
  vm.runInNewContext(compiled,{exports,require:name=>name==='react'?React:name==='framer'?stub:name==='./AdmiralApartmentDetailCard.tsx'?{default:()=>null}:assert.fail('Unexpected dependency '+name),fetch:noFetch});
  assert.equal(component,exports.default);
  for(const key of ['dataUrl','assetBaseUrl','inquiryUrl','pageUrl','colors','detailColors','inset','topSpacing','mobileTopSpacing'])assert.ok(controls[key],key);
- assert.match(controls.dataUrl.defaultValue,/\/data\/apartment-details\.json$/);
+ assert.match(controls.dataUrl.defaultValue,/\/data\/public\/apartment-details\.json$/);
  assert.equal(controls.detailColors.controls.watermarkBottom.defaultValue,'#d9dfe2');
  assert.equal(controls.topSpacing.defaultValue,120);
  assert.equal(controls.mobileTopSpacing.defaultValue,88);

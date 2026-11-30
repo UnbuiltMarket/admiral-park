@@ -10,6 +10,7 @@ interface Props {
     content?: Chapter
     mapAddress?: string
     mapPin?: string
+    deferMap?: boolean
     style?: React.CSSProperties
 }
 
@@ -63,16 +64,51 @@ function FactList({ items }: { items: string[][] }) {
 }
 
 
-function LocationMap({ target, pin }: { target: string; pin?: string }) {
+function LocationMap({ target, pin, deferred }: { target: string; pin?: string; deferred: boolean }) {
+    const viewport = React.useRef<HTMLDivElement>(null)
+    const [embedded, setEmbedded] = React.useState(false)
+
+    React.useEffect(() => {
+        const element = viewport.current
+        if (!deferred || !element || RenderTarget.current() === RenderTarget.canvas ||
+            typeof IntersectionObserver === "undefined") return
+
+        const html = document.documentElement
+        const gate = "data-admiral-guest-locked"
+        let started = false
+        const proximity = new IntersectionObserver(([entry]) => {
+            if (!entry?.isIntersecting || html.hasAttribute(gate)) return
+            started = true
+            setEmbedded(true)
+            proximity.disconnect()
+        }, { rootMargin: "0px 0px 280px 0px" })
+        const update = () => {
+            if (html.hasAttribute(gate)) {
+                proximity.disconnect()
+                if (started) {
+                    started = false
+                    setEmbedded(false)
+                }
+            } else if (!started) proximity.observe(element)
+        }
+        const access = new MutationObserver(update)
+        access.observe(html, { attributes: true, attributeFilter: [gate] })
+        update()
+        return () => {
+            proximity.disconnect()
+            access.disconnect()
+        }
+    }, [deferred])
+
     const query = pin?.trim() || (target === address ? siteMapPin : target)
     const encoded = encodeURIComponent(query)
     return <section className="ap-card ap-location-map" aria-label="Az Admiral Park a Google Térképen">
         <style dangerouslySetInnerHTML={admiralButtonStyleMarkup} />
-        <div className="ap-mapviewport">
-            <iframe className="ap-mapframe"
+        <div className="ap-mapviewport" ref={viewport}>
+            {(!deferred || embedded) && <iframe className="ap-mapframe"
                 title={"Google Térkép műholdnézetben – " + target}
                 src={"https://www.google.com/maps?q=" + encoded + "&hl=hu&t=k&z=16&output=embed"}
-                referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+                referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />}
         </div>
         <div className="ap-mapbar">
             <span className="ap-address">{target}</span>
@@ -90,7 +126,7 @@ function LocationMap({ target, pin }: { target: string; pin?: string }) {
 // @framerSupportedLayoutWidth any-prefer-fixed
 // @framerSupportedLayoutHeight auto
 // @framerIntrinsicWidth 880
-export default function DevelopmentFacts({ content = "area", mapAddress, mapPin, style }: Props) {
+export default function DevelopmentFacts({ content = "area", mapAddress, mapPin, deferMap = false, style }: Props) {
     const root = React.useRef<HTMLDivElement>(null)
     const [readyToPlay, setReadyToPlay] = React.useState(false)
     const [seen, setSeen] = React.useState(false)
@@ -124,7 +160,7 @@ export default function DevelopmentFacts({ content = "area", mapAddress, mapPin,
     const instant = !readyToPlay
     return <div ref={root} data-admiral-intro="" style={{ ...style, "--ap-accent": "var(--token-OWqJomPzk, #184a72)" } as React.CSSProperties}>
         <style>{styles}</style>
-        {content === "area" && <LocationMap target={mapAddress?.trim() || address} pin={mapPin} />}
+        {content === "area" && <LocationMap target={mapAddress?.trim() || address} pin={mapPin} deferred={deferMap} />}
         {content === "overview" && <section className="ap-card ap-split" aria-label="Az Admiral Park épületei">
             <div className="ap-copy">
                 <p className="ap-kicker">Admiral Park</p>
@@ -179,6 +215,8 @@ addPropertyControls(DevelopmentFacts, {
         options: ["area", "overview", "garden", "comfort"],
         optionTitles: ["Google Térkép", "Épületek", "Kert", "Lakótér és terasz"],
     },
+    deferMap: { type: ControlType.Boolean, title: "Késleltetett térkép", defaultValue: false,
+        hidden: props => props.content !== "area" },
     mapAddress: {
         type: ControlType.String, title: "Cím", defaultValue: address,
         hidden: (props: Props) => props.content !== "area",

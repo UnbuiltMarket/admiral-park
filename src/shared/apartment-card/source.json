@@ -5,8 +5,8 @@
   "updated": "2026-11-30",
   "canonicalSources": {
     "card-runtime.js": {
-      "sha256": "4b9ae9d5296c4faec570bd6bb4b7532841decc68d46c2230c56f9c7a4aab2144",
-      "bytes": 65789
+      "sha256": "82f0c3c1371b9e6c680af7cf053c24715c9fc0eff26bfec728723fc7f9868177",
+      "bytes": 65830
     },
     "card.css": {
       "sha256": "9c7f55e9a54b75d4f9db094350186b53d692fca45a4381684eb6ed175ca83f44",
@@ -21,8 +21,8 @@
       "bytes": 17510
     },
     "card-pdf-actions.js": {
-      "sha256": "33eab01d1c7e9beb3d2a6aedd404de16758cc42ae89d4baefebb1f87fe8edea9",
-      "bytes": 8027
+      "sha256": "2dff47764fc2d2cbfec4392c47be6f5da6421c27ca2c890fec15e706cea4e973",
+      "bytes": 8018
     },
     "../ui/frosted-button.js": {
       "sha256": "2461efcce3579cf83bcf5d6852aec3d5a5a5c5db9a48d1fb22e2a9f6dd1ad117",

@@ -539,6 +539,10 @@ const HOMEPAGE_ORBIT_MOVEMENT = Array.from({length:120}, (_,frame) =>
 const HOMEPAGE_PACKED_MASKS = Array.from({ length: 8 }, (_, camera) => orbitInteractionAsset(camera, ".bin"))
 const HOMEPAGE_ASSETS =
     "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/assets"
+const HOMEPAGE_APARTMENT_FEEDS =
+    "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/public"
+const HOMEPAGE_APARTMENTS_URL = HOMEPAGE_APARTMENT_FEEDS + "/apartments.json"
+const HOMEPAGE_APARTMENT_DETAILS_URL = HOMEPAGE_APARTMENT_FEEDS + "/apartment-details.json"
 const HOMEPAGE_EXTENDED_FADE_STYLES = "[data-admiral-fullscreen-fades] [data-orbitdata-divider] { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-orbit-filters] { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-orbit-studio] { transition: opacity var(--admiral-fade-shell,900ms) ease, visibility 0s linear var(--admiral-fade-shell,900ms); }\n[data-admiral-fullscreen-fades] [data-orbit-studio] [data-orbitdata-transition] { transition: opacity var(--admiral-fade-record,680ms) ease; }\n[data-admiral-fullscreen-fades] [data-orbit-fullscreen-details] .orbit-fullscreen-bar { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-orbit-fullscreen-details] [data-orbitdata-transition] { transition: opacity var(--admiral-fade-record,680ms) ease; }\n[data-admiral-fullscreen-fades] [data-apartment-details] { transition: opacity var(--admiral-fade-panel,740ms) ease, transform var(--admiral-fade-panel,740ms) ease, visibility 0s linear var(--admiral-fade-panel,740ms); }\n[data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-grid { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-plan-image { transition: opacity var(--admiral-fade-plan,660ms) ease; }\n[data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-grid [data-orbitdata-transition] { transition: opacity var(--admiral-fade-record,680ms) ease; }\n[data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-summary { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-plan { transition: opacity var(--admiral-fade-panel,740ms) ease; }\n[data-admiral-fullscreen-fades] [data-orbit-studio][data-active=\"true\"], [data-admiral-fullscreen-fades] [data-apartment-details][data-details-shell-visible=\"true\"] { transition-delay: 0s; }\n@media (prefers-reduced-motion:reduce) { [data-admiral-fullscreen-fades] [data-orbitdata-divider], [data-admiral-fullscreen-fades] [data-orbit-filters], [data-admiral-fullscreen-fades] [data-orbit-studio], [data-admiral-fullscreen-fades] [data-orbit-studio] [data-orbitdata-transition], [data-admiral-fullscreen-fades] [data-orbit-fullscreen-details] .orbit-fullscreen-bar, [data-admiral-fullscreen-fades] [data-orbit-fullscreen-details] [data-orbitdata-transition], [data-admiral-fullscreen-fades] [data-apartment-details], [data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-grid, [data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-plan-image, [data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-grid [data-orbitdata-transition], [data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-summary, [data-admiral-fullscreen-fades] [data-apartment-details] .admiral-details-plan { transition:none !important; } [data-admiral-fullscreen-fades] [data-orbit-studio] .orbit-studio-status[data-status=\"available\"] .orbit-studio-status-dot::after { animation:none !important; } }"
 const HomepageFadeContext = React.createContext(.5)
 function homepageFadeSeconds(value: number | undefined) { return Number.isFinite(value) ? Math.max(0, Math.min(2, value!)) : .5 }
@@ -4680,12 +4684,12 @@ function OrbitFilterBar({
             label: hu ? "Egyeztetés alatt" : "In talks",
             accessible: hu
                 ? "Egyeztetés alatt álló lakások"
-                : "Apartments under negotiation",
+                : "In talks – apartment filter",
         },
         {
             id: "sold",
             label: hu ? "Eladva" : "Sold",
-            accessible: hu ? "Eladott lakások" : "Sold apartments",
+            accessible: hu ? "Eladva – lakásszűrő" : "Sold apartments",
         },
     ]
     const count = Math.max(0, Math.min(total, matchCount))
@@ -8112,14 +8116,14 @@ export default function AdmiralHomepageStudio(
         detailsInset = 48,
         apartmentPreview,
         orbitLayout = "studio",
-        apartmentDataUrl = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/apartments.json",
+        apartmentDataUrl = HOMEPAGE_APARTMENTS_URL,
         apartmentAssetBase = HOMEPAGE_ASSETS + "/apartment-list/",
         previewApartmentId = "A001",
         detailPageUrl = "/lista",
         inquiryUrl = "",
         orbitBackground = "#fff",
         pageBackdrop = false,
-        detailDataUrl = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/apartment-details.json",
+        detailDataUrl = HOMEPAGE_APARTMENT_DETAILS_URL,
         background = "#101820",
         alt = "Explore Admiral Park, Balatonfüred",
         style,
@@ -9758,7 +9762,7 @@ export default function AdmiralHomepageStudio(
                     if (portraitMedia && connectionVideo) {
                         if (!connectionVideo.getAttribute("src")) {
                             connectionVideo.preload = "auto"
-                            connectionVideo.src = connectionFlight + "#t=0.001"
+                            connectionVideo.src = connectionFlight
                         }
                     } else warmNextFilm(connectionFlight)
                 }
@@ -11180,6 +11184,9 @@ export default function AdmiralHomepageStudio(
                 } as React.CSSProperties
             }
         >
+            <h1 style={{ position: "absolute", width: 1, height: 1, margin: -1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>
+                Admiral Park Balatonfüred
+            </h1>
             <style dangerouslySetInnerHTML={homepageStyleMarkup(homepageOrbitEntryStyles + orbitGroupStyles)} />
             <span
                 id={homepageOrbitHash.slice(1)}
@@ -11294,7 +11301,7 @@ export default function AdmiralHomepageStudio(
                         style={{ ...flightPosterStyle, opacity: 0 }}
                     >
                         {!portraitOpeningIntro && (portraitPhone === null || staticRenderer) && startView === "opening" && !directOrbitEntry && (
-                            <source media={PORTRAIT_PHONE} src={PORTRAIT_OPENING_VIDEO + "#t=0.001"} type="video/mp4" />
+                            <source media={PORTRAIT_PHONE} src={PORTRAIT_OPENING_VIDEO} type="video/mp4" />
                         )}
                     </video>
                 )}
@@ -13014,8 +13021,7 @@ addPropertyControls(AdmiralHomepageStudio, {
     apartmentDataUrl: {
         type: ControlType.String,
         title: "Apartment JSON",
-        defaultValue:
-            "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/apartments.json",
+        defaultValue: HOMEPAGE_APARTMENTS_URL,
         hidden: (p) => p.detailsMode === "off",
         description:
             "Apartment facts and media paths. The orbit warms the compressed AVIF plans while parked and decodes each plan on selection.",
@@ -13045,8 +13051,7 @@ addPropertyControls(AdmiralHomepageStudio, {
     detailDataUrl: {
         type: ControlType.String,
         title: "Detail card JSON",
-        defaultValue:
-            "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/apartment-details.json",
+        defaultValue: HOMEPAGE_APARTMENT_DETAILS_URL,
         description:
             "Full apartment data for the shared list-view card, fetched only when an apartment is opened.",
     },
@@ -14445,9 +14450,10 @@ function createHomepageHeroVideo(options: {
     function prepareVideo() {
         if (options.frameCanvas) {
             // Native range requests serve both the paused first frame and normal playback.
+            // Keep the URL shared by the poster warmup and playback. WebKit can reject a media fragment.
             nativeDelivery = true
             video.preload = "auto"
-            ownedSource = url + "#t=0.001"
+            ownedSource = url
             if (video.getAttribute("src") !== ownedSource) video.src = ownedSource
             mediaStatus = "ready"
             return Promise.resolve(true)

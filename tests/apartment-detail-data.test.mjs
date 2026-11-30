@@ -6,6 +6,16 @@ import { createApartmentDetailDataset } from '../scripts/sync-apartment-details.
 const detail = JSON.parse(await readFile(new URL('../data/apartment-details.json', import.meta.url), 'utf8'));
 const orbit = JSON.parse(await readFile(new URL('../data/apartments.json', import.meta.url), 'utf8'));
 
+test('rolling public apartment feeds match their price-free legacy projections', async () => {
+    for (const filename of ['apartment-details.json', 'apartments.json']) {
+        const legacy = await readFile(new URL(`../data/${filename}`, import.meta.url));
+        const current = await readFile(new URL(`../data/public/${filename}`, import.meta.url));
+        assert.ok(current.equals(legacy), `Apartment feed aliases diverged for ${filename}`);
+        const includesPricing = /"(?:price|currency|priceIncludesVat|priceDefinition)"\s*:/.test(current.toString());
+        assert.equal(includesPricing, false, `Monetary fields are present in ${filename}`);
+    }
+});
+
 test('expanded apartment details preserve all collapsed orbit facts without publishing internal metadata', () => {
     assert.equal(detail.apartments.length, 69);
     assert.equal(Object.keys(detail.roomLayouts).length, 10);

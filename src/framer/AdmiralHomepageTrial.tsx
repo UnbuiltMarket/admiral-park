@@ -1335,8 +1335,8 @@ function OrbitFilterBar({ active, language, filters, bounds, areaBounds = null, 
     }, [priceOpen, rangeKind, active, hasBounds, minimum, maximum, step])
     const statusOptions: { id: OrbitFilterStatus; label: string; accessible: string }[] = [
         { id: "available", label: hu ? "Elérhető" : "Available", accessible: hu ? "Elérhető lakások" : "Available apartments" },
-        { id: "under_negotiation", label: hu ? "Egyeztetés alatt" : "In talks", accessible: hu ? "Egyeztetés alatt álló lakások" : "Apartments under negotiation" },
-        { id: "sold", label: hu ? "Eladva" : "Sold", accessible: hu ? "Eladott lakások" : "Sold apartments" },
+        { id: "under_negotiation", label: hu ? "Egyeztetés alatt" : "In talks", accessible: hu ? "Egyeztetés alatt álló lakások" : "In talks – apartment filter" },
+        { id: "sold", label: hu ? "Eladva" : "Sold", accessible: hu ? "Eladva – lakásszűrő" : "Sold apartments" },
     ]
     const count = Math.max(0, Math.min(total, matchCount))
     const sliderPercent = (value: number) => hasBounds ? (value - minimum) / (maximum - minimum) * 100 : 0

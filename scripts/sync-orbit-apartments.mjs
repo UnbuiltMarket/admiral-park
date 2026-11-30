@@ -1,13 +1,14 @@
 // Build the public orbit data from the canonical apartment-list JSON.
 // Usage: node scripts/sync-orbit-apartments.mjs --source <canonical-apartments.json>
 // The source belongs to the apartment-list project; this script never changes it.
-// Source mapping: apartment-list/apartments.json -> data/apartments.json.
+// Publishes the orbit feed and its legacy URL from one price-free projection.
 // --source locates the canonical file without publishing a private filesystem path.
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApartmentMaskColor } from './apartment-mask-colors.mjs';
 import { publishedPlanDimensions, usePublishedFloorplan } from './published-floorplan.mjs';
+import { publicApartmentFeedTargets, writePublicApartmentFeed } from './write-public-apartment-feed.mjs';
 
 const args = process.argv.slice(2);
 const sourceFlag = args.indexOf('--source');
@@ -15,8 +16,8 @@ if (sourceFlag < 0 || !args[sourceFlag + 1] || args.length !== 2) {
     throw new Error('Usage: node scripts/sync-orbit-apartments.mjs --source <canonical-apartments.json>');
 }
 const sourcePath = resolve(args[sourceFlag + 1]);
-const destination = new URL('../data/apartments.json', import.meta.url);
-if (sourcePath === fileURLToPath(destination)) throw new Error('Choose the canonical source JSON, not the public orbit projection.');
+const targets = publicApartmentFeedTargets('apartments.json');
+if (targets.some(target => sourcePath === fileURLToPath(target))) throw new Error('Choose the canonical source JSON, not the public orbit projection.');
 const source = JSON.parse(await readFile(sourcePath, 'utf8'));
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 assert(source && typeof source === 'object' && Array.isArray(source.apartments), 'Canonical JSON must contain apartments.');
@@ -70,8 +71,7 @@ const output = { schemaVersion: source.schemaVersion, project: Object.fromEntrie
 const serialized = JSON.stringify(output) + '\n';
 assert(!/"(?:sources|provenance|validation|dataIssues|roomList|markers|originalFileName)"\s*:/.test(serialized), 'Private source or unused room metadata leaked into the orbit data.');
 assert(!/"(?:price|priceIncludesVat|priceDefinition|currency)"\s*:/.test(serialized), 'Pricing fields leaked into the public orbit data.');
-await mkdir(new URL('../data/', import.meta.url), { recursive: true });
-await writeFile(destination, serialized, 'utf8');
+await writePublicApartmentFeed(targets, serialized);
 const statuses = Object.fromEntries([...knownStatuses].map(status => [status, apartments.filter(apartment => apartment.status === status).length]));
-console.log(`Synced ${apartments.length} apartments and ${Object.keys(roomLayouts).length} type plans to data/apartments.json (${Buffer.byteLength(serialized)} bytes).`);
+console.log(`Synced ${apartments.length} apartments and ${Object.keys(roomLayouts).length} type plans to both public orbit URLs (${Buffer.byteLength(serialized)} bytes per file).`);
 console.log(`Status totals: ${JSON.stringify(statuses)}. Source JSON was not changed.`);

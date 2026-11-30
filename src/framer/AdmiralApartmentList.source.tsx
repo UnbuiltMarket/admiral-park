@@ -7,7 +7,7 @@ import AdmiralApartmentDetailCard from "./AdmiralApartmentDetailCard.tsx"
 
 // @APARTMENT_LIST_INSERT
 
-const DEFAULT_DATA_URL = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/apartment-details.json"
+const DEFAULT_DATA_URL = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/public/apartment-details.json"
 const DEFAULT_ASSET_BASE = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/assets/apartment-list/"
 const DEFAULT_DETAIL_COLORS = {
     top: "#fdfbfb", bottom: "#e4e9ec", text: "#242a27", muted: "#687074",
