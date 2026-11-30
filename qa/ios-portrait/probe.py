@@ -78,6 +78,7 @@ class Safari:
             "appium:udid":os.environ["IOS_SIM_UDID"],
             "appium:safariInitialUrl":FIXTURE,
             "appium:includeSafariInWebviews":True,
+            "appium:nativeWebTap":True,
             "appium:webviewConnectTimeout":20000,
             "appium:newCommandTimeout":150,
         }}}, timeout=240)
@@ -104,7 +105,10 @@ class Safari:
         self.call("POST", "/context", {"name":self.web_context})
 
     def sample(self):
-        return self.call("POST", "/execute/sync", {"script":WATCH,"args":[]})
+        return self.execute(WATCH)
+
+    def execute(self, script):
+        return self.call("POST", "/execute/sync", {"script":script,"args":[]})
 
     def capture(self, name):
         state = self.sample()
@@ -150,6 +154,10 @@ class Safari:
         }]})
         self.web()
 
+    def tap_cue(self, selector):
+        element = self.call("POST", "/element", {"using":"css selector","value":selector})
+        self.call("POST", f"/element/{next(iter(element.values()))}/click", {})
+
 
 def run():
     driver = Safari()
@@ -164,7 +172,11 @@ def run():
         driver.wait("garden", lambda state: state.get("garden"))
         time.sleep(1.5)
         driver.capture("garden-delayed")
-        driver.swipe(.76,.48)
+        # Seed the offset from the report without racing a gesture that advances Garden.
+        driver.execute("window.scrollBy({top:86,behavior:'instant'});")
+        time.sleep(.15)
+        driver.capture("garden-before-tap")
+        driver.tap_cue('[data-phone-journey-cue="garden"]')
         driver.wait("seq03", lambda state: state.get("sequence") == "SEQ_03", timeout=12)
         driver.wait("orbit", lambda state: state.get("stage") == "orbit" and
             state.get("orbit") == "checkpoint" and state.get("painted"))
