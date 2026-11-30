@@ -1,0 +1,67 @@
+name: iPhone Safari homepage and article layout
+on:
+  push:
+    branches: [qa/ios-safari-article-gap-20261130]
+permissions:
+  contents: read
+concurrency:
+  group: admiral-ios-layout-fixture
+  cancel-in-progress: false
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa/ios-portrait
+
+      - name: Start an available iPhone Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          xcrun simctl list -j devices available > "$RUNNER_TEMP/ios-devices.json"
+          sim=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; versions=sorted((k for k in d if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True); phones=[r for k in versions for r in d[k] if "iPhone" in r["name"]]; phone=next((r for r in phones if r["name"] in ("iPhone 17","iPhone 16","iPhone 15")),phones[0]); print(phone["udid"])' "$RUNNER_TEMP/ios-devices.json")
+          echo "IOS_SIM_UDID=$sim" >> "$GITHUB_ENV"
+          xcrun simctl boot "$sim"
+
+      - name: Prepare a loopback release fixture and native touch tooling
+        shell: bash
+        env:
+          APPIUM_HOME: ${{ runner.temp }}/appium-home
+        run: |
+          set -euo pipefail
+          python3 qa/ios-portrait/release_fixture.py "$RUNNER_TEMP/layout-site"
+          npm install --prefix "$RUNNER_TEMP/appium" appium@3 --no-audit --no-fund
+          "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install --source=npm appium-xcuitest-driver
+          xcrun simctl bootstatus "$IOS_SIM_UDID" -b
+
+      - name: Exercise all films, Orbit, article scroll and direction changes
+        shell: bash
+        env:
+          APPIUM_HOME: ${{ runner.temp }}/appium-home
+          IOS_EVIDENCE_DIR: ${{ runner.temp }}/ios-layout-evidence
+          IOS_FIXTURE_URL: http://127.0.0.1:8766/
+        run: |
+          set -euo pipefail
+          mkdir -p "$IOS_EVIDENCE_DIR"
+          cp "$RUNNER_TEMP/release-layout-source.json" "$IOS_EVIDENCE_DIR/"
+          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/layout-site" 8766 "$RUNNER_TEMP/ios-seq03-events.ndjson" > "$RUNNER_TEMP/layout-site.log" 2>&1 &
+          site=$!
+          "$RUNNER_TEMP/appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/ios-layout-appium.log" 2>&1 &
+          appium=$!
+          trap 'kill "$site" "$appium" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:4723/status >/dev/null && break; sleep 1; done
+          python3 -u qa/ios-portrait/layout-journey.py
+
+      - name: Keep screenshots and viewport measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-safari-homepage-and-article-layout
+          path: ${{ runner.temp }}/ios-layout-evidence/
+          if-no-files-found: ignore
+          retention-days: 7

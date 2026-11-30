@@ -245,11 +245,12 @@ def run():
             pass
 
 
-OUTPUT.mkdir(parents=True, exist_ok=True)
-try:
-    run()
-except Exception as error:
-    REPORT["errors"].append(str(error))
-    raise
-finally:
-    (OUTPUT / "geometry.json").write_text(json.dumps(REPORT, indent=2), encoding="utf-8")
+if __name__ == "__main__":
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        run()
+    except Exception as error:
+        REPORT["errors"].append(str(error))
+        raise
+    finally:
+        (OUTPUT / "geometry.json").write_text(json.dumps(REPORT, indent=2), encoding="utf-8")
