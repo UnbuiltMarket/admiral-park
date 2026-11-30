@@ -9,7 +9,9 @@ import threading
 
 here = Path(__file__).parent
 site = Path(sys.argv[1])
-out = Path(os.environ["IOS_EVIDENCE_DIR"]) / "scripted-native-rendering"
+attempt = os.environ.get("IOS_RENDER_ATTEMPT","1")
+assert attempt in ("1","2")
+out = Path(os.environ["IOS_EVIDENCE_DIR"]) / ("scripted-native-rendering" if attempt=="1" else "scripted-native-rendering-retry")
 out.mkdir(parents=True, exist_ok=True)
 state = (here / "layout-state.js").read_text()
 fixture_key = (site.parent / "ios-fixture-entry.txt").read_text()
@@ -20,8 +22,8 @@ item = site / "index.html"
 html = item.read_text()
 assert html.count("</body>") == 1
 item.write_text(html.replace("</body>", '<script src="/qa-render.js" defer></script></body>'))
-recordfile = site.parent / "render-fallback-events.ndjson"
-report = {"input": "Scripted page controls and scrollTo inside native iOS MobileSafari; Safari toolbar state is unchanged unless the browser moves it.", "steps":{}}
+recordfile = site.parent / ("render-fallback-events-"+attempt+".ndjson")
+report = {"input":"Native iOS MobileSafari measures each stage. Per-step inputs identify delivered trusted Simulator window drags, scripted controls and scripted scrolling.","steps":{}}
 sim = os.environ["IOS_SIM_UDID"]
 names = {"opening","building","garden","orbit-ready","infographic","article-down","article-reverse-up","article-reverse-down","bottom-down","bottom-reverse-up","bottom-reverse-down"}
 def screenshot(name):
@@ -46,11 +48,27 @@ capture_lock=threading.Lock()
 stop_capture=threading.Event()
 def save():
     (out/"geometry.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+def launch():
+    home="http://127.0.0.1:8766/?qa-render="+attempt
+    for attempt in range(4):
+        if recordfile.is_file(): return
+        # A cold MobileSafari sometimes takes longer than CoreSimulator's IPC
+        # timeout. Even after an unsuccessful command it may start rendering.
+        try:
+            if attempt==1:
+                subprocess.run(["xcrun","simctl","launch",sim,"com.apple.mobilesafari"],timeout=55,check=False)
+            rr=subprocess.run(["xcrun","simctl","openurl",sim,home],check=False,timeout=65)
+            print("Safari navigation attempt",attempt+1,"exit",rr.returncode,flush=True)
+        except (OSError,subprocess.SubprocessError):
+            print("Safari navigator still starting",attempt+1,flush=True)
+        for _ in range(70):
+            if recordfile.is_file(): return
+            time.sleep(1)
 server = subprocess.Popen([sys.executable, str(here/"serve.py"), str(site), "8766", str(recordfile)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     time.sleep(.5)
-    subprocess.run(["xcrun","simctl","openurl",sim,"http://127.0.0.1:8766/?qa-render=1"],check=True,timeout=40)
-    end = time.monotonic()+535
+    threading.Thread(target=launch,daemon=True).start()
+    end = time.monotonic()+700
     offset=0
     finished=False
     while time.monotonic()<end and not finished:
@@ -64,6 +82,9 @@ try:
             for line in lines:
                 msg=json.loads(line)
                 event,name=msg.get("event"),msg.get("name")
+                if event=="render-boot":
+                    report["nativeBrowser"]=msg["state"]
+                    save()
                 if event=="native-drag" and name in ("up","down") and helper.is_file():
                     def drag(direction):
                         try:

@@ -41,10 +41,13 @@
     }
     let step = "guest-form"
     try {
-        const input = await wait(() => first("#admiral-guest-gate input[type=password]"))
-        input.value = fixtureEntry
-        input.dispatchEvent(new Event("input", {bubbles: true}))
-        input.form.requestSubmit()
+        await send("render-boot","safari-loaded",{ua:navigator.userAgent,screen:[screen.width,screen.height],viewport:[visualViewport.width,visualViewport.height]})
+        const initial = await wait(() => first("#admiral-guest-gate input[type=password]") || first('[data-phone-journey-cue="opening"]'))
+        if(initial.tagName==="INPUT") {
+            initial.value = fixtureEntry
+            initial.dispatchEvent(new Event("input", {bubbles: true}))
+            initial.form.requestSubmit()
+        }
         await wait(() => !document.querySelector("#admiral-guest-gate"))
         sampleLayout()
         step = "opening"
