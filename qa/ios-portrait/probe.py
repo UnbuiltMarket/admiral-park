@@ -81,7 +81,10 @@ class Safari:
             "appium:nativeWebTap":True,
             "appium:webviewConnectTimeout":20000,
             "appium:newCommandTimeout":150,
-        }}}, timeout=240)
+            "appium:wdaLaunchTimeout":420000,
+            "appium:wdaStartupRetries":1,
+            "appium:showXcodeLog":True,
+        }}}, timeout=540)
         self.id = result["sessionId"]
         self.prefix = "/session/" + self.id
         self.web_context = None

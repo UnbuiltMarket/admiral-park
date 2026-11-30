@@ -7,7 +7,7 @@ permissions:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 16
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,34 +31,71 @@ jobs:
           sim=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; versions=sorted((k for k in d if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True); phones=[r for k in versions for r in d[k] if "iPhone" in r["name"]]; print(next((r for r in phones if r["name"] in ("iPhone 17","iPhone 16")),phones[0])["udid"])' "$RUNNER_TEMP/ios-devices.json")
           echo "IOS_SIM_UDID=$sim" >> "$GITHUB_ENV"
           xcrun simctl boot "$sim"
-      - name: Prepare Appium and the exact release component
+      - name: Build the isolated release and candidate components
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           git show 0e9249e:src/framer/homepage-draft-3/HERO_video_no_fullscreen.tsx > "$RUNNER_TEMP/ios-baseline.tsx"
           IOS_HERO_CANDIDATE="$RUNNER_TEMP/ios-baseline.tsx" node qa/ios-portrait/build.cjs "$RUNNER_TEMP/ios-baseline"
           node qa/ios-portrait/build.cjs "$RUNNER_TEMP/ios-candidate"
-          export APPIUM_HOME="$RUNNER_TEMP/appium-home"
+          xcrun simctl bootstatus "$IOS_SIM_UDID" -b
+      - name: Collect native Safari layout with scripted inputs
+        env:
+          IOS_EVIDENCE_DIR: ${{ runner.temp }}/ios-evidence
+        run: |
+          set -euo pipefail
+          mkdir -p "$IOS_EVIDENCE_DIR"
+          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-baseline" 8765 "$IOS_EVIDENCE_DIR/baseline-safari.ndjson" > "$IOS_EVIDENCE_DIR/media-baseline.log" 2>&1 &
+          baseline=$!
+          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-candidate" 8766 "$IOS_EVIDENCE_DIR/candidate-safari.ndjson" > "$IOS_EVIDENCE_DIR/media-candidate.log" 2>&1 &
+          candidate=$!
+          trap 'kill "$baseline" "$candidate" 2>/dev/null || true' EXIT
+          for i in $(seq 1 15); do curl -fsS -o /dev/null http://127.0.0.1:8765/homepage-draft-3/ && break; sleep 1; done
+          for mode in baseline candidate; do
+            port=8765
+            if [ "$mode" = candidate ]; then port=8766; fi
+            telemetry="$IOS_EVIDENCE_DIR/$mode-safari.ndjson"
+            xcrun simctl openurl "$IOS_SIM_UDID" "http://127.0.0.1:$port/homepage-draft-3/?nativeTelemetry=1" || true
+            for i in $(seq 1 24); do
+              if grep -q '"name": "done"' "$telemetry" 2>/dev/null; then break; fi
+              sleep 2
+            done
+            xcrun simctl io "$IOS_SIM_UDID" screenshot "$IOS_EVIDENCE_DIR/$mode-native-launch.png" || true
+            if [ -f "$telemetry" ]; then cat "$telemetry"; else echo "Safari telemetry did not connect for $mode"; fi
+          done
+      - name: Upload native Safari layout evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-safari-scripted-layout
+          path: |
+            ${{ runner.temp }}/ios-evidence/*.ndjson
+            ${{ runner.temp }}/ios-evidence/*-native-launch.png
+            ${{ runner.temp }}/ios-evidence/media-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Install native touch automation
+        env:
+          APPIUM_HOME: ${{ runner.temp }}/appium-home
+        run: |
+          set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/appium" appium@3 --no-audit --no-fund
           "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install --source=npm appium-xcuitest-driver
-          xcrun simctl bootstatus "$IOS_SIM_UDID" -b
-      - name: Measure Safari viewport and camera with simulator touch
+      - name: Measure Safari viewport and camera with trusted simulator touch
         env:
           APPIUM_HOME: ${{ runner.temp }}/appium-home
           IOS_EVIDENCE_DIR: ${{ runner.temp }}/ios-evidence
         run: |
           set -euo pipefail
           mkdir -p "$IOS_EVIDENCE_DIR"
-          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-baseline" 8765 > "$IOS_EVIDENCE_DIR/media-baseline.log" 2>&1 &
+          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-baseline" 8765 > "$IOS_EVIDENCE_DIR/driver-media-baseline.log" 2>&1 &
           baseline=$!
-          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-candidate" 8766 > "$IOS_EVIDENCE_DIR/media-candidate.log" 2>&1 &
+          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-candidate" 8766 > "$IOS_EVIDENCE_DIR/driver-media-candidate.log" 2>&1 &
           candidate=$!
           "$RUNNER_TEMP/appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 --log-timestamp > "$IOS_EVIDENCE_DIR/appium.log" 2>&1 &
           driver=$!
           trap 'kill "$baseline" "$candidate" "$driver" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4723/status && break; sleep 1; done
-          curl -fsS -o /dev/null http://127.0.0.1:8765/homepage-draft-3/
-          curl -fsS -o /dev/null http://127.0.0.1:8766/homepage-draft-3/
           IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/baseline" python3 -u qa/ios-portrait/probe.py || echo "Baseline reported an error"
           IOS_TEST_CANDIDATE=1 IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/candidate" IOS_FIXTURE_URL=http://127.0.0.1:8766/homepage-draft-3/ python3 -u qa/ios-portrait/probe.py
       - name: Save Simulator evidence

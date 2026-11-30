@@ -109,6 +109,7 @@ for (const directory of ['assets', 'data']) {
     fs.cpSync(path.join(repo, directory), path.join(output, directory), {recursive: true})
 }
 fs.writeFileSync(path.join(output, 'tour.js'), render)
+fs.copyFileSync(path.join(__dirname, 'native-telemetry.js'), path.join(output, 'native-telemetry.js'))
 for (const pkg of ['react', 'react-dom']) {
     fs.copyFileSync(path.join(deps, pkg, 'umd', `${pkg}.production.min.js`), path.join(output, `${pkg}.js`))
 }
@@ -133,6 +134,7 @@ fs.writeFileSync(path.join(pageDir, 'index.html'), `<!doctype html>
     <script src="/react.js" defer></script>
     <script src="/react-dom.js" defer></script>
     <script src="/tour.js" defer></script>
+    <script src="/native-telemetry.js" defer></script>
 </head>
 <body>
     <main id="tour">
