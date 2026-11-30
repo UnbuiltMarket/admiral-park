@@ -30,6 +30,10 @@ jobs:
           set -euo pipefail
           sw_vers
           uname -m
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+          defaults write -g reduceMotion -bool false
+          /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObject("com.apple.accessibility.api", null); console.log("Reduce Motion: " + $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion)'
           /usr/bin/safaridriver --version
           sudo /usr/bin/safaridriver --enable
           /usr/bin/safaridriver -p 4444 > "$RUNNER_TEMP/tour-driver.log" 2>&1 &
