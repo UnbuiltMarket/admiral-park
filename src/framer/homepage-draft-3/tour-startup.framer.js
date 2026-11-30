@@ -1,12 +1,12 @@
 // Capture the first forward gesture while the visible opening waits for Framer hydration.
 const review = api.tree.get("HQgOOegzF")
-if (review?.path !== "/homepage-draft-3") throw new Error("Customer review route has changed")
+if (!["/homepage-draft-3", "/"].includes(review?.path)) throw new Error("Expected the customer homepage route")
 const name = "Admiral Park · Tour startup input"
 const code = `<script>
 (() => {
     window.admiralTourStartup?.take();
     const path = location.pathname;
-    if (path.replace(/[/]+$/, "") !== "/homepage-draft-3" || location.hash ||
+    if ((path.replace(/[/]+$/, "") || "/") !== ${JSON.stringify(review.path)} || location.hash ||
         performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
     const controller = new AbortController();
     const options = {capture: true, passive: false, signal: controller.signal};

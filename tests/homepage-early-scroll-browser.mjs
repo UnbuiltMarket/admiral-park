@@ -9,7 +9,7 @@ const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE_PATH || "play
 const engine = process.argv[2] || "chromium"
 const browser = engine === "webkit" ? await webkit.launch() :
     await chromium.launch({channel: process.env.CHROME_CHANNEL || "chrome"})
-const url = process.env.HOMEPAGE_TEST_URL || "https://admiralpark.hu/homepage-draft-3"
+const url = process.env.HOMEPAGE_TEST_URL || "https://admiralpark.hu/"
 const page = await browser.newPage({viewport:{width:1280,height:730}})
 const visibleRoot = "[data-admiral-homepage]:visible"
 let releaseBootstrap

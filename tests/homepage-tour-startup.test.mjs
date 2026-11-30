@@ -4,14 +4,17 @@ import test from "node:test"
 import { runInNewContext } from "node:vm"
 
 const program = await readFile(new URL("../src/framer/homepage-draft-3/tour-startup.framer.js", import.meta.url), "utf8")
-const page = { id: "HQgOOegzF", path: "/homepage-draft-3" }
-let script
-runInNewContext(program, { api: { tree: {
-    get: () => page, getNodesOfTypes: () => [], root: { id: "root" },
-    insert: (_type, _name, attrs) => { script = attrs.code.slice("<script>".length, -"</script>".length) },
-} } })
+function install(path) {
+    const page = { id: "HQgOOegzF", path }
+    let script
+    runInNewContext(program, { api: { tree: {
+        get: () => page, getNodesOfTypes: () => [], root: { id: "root" },
+        insert: (_type, _name, attrs) => { script = attrs.code.slice("<script>".length, -"</script>".length) },
+    } } })
+    return script
+}
 
-function visit({ offset = 0, hash = "", back = false, locked = false, ready = false } = {}) {
+function visit({ route = "/homepage-draft-3", pathname = route, offset = 0, hash = "", back = false, locked = false, ready = false } = {}) {
     const window = new EventTarget()
     const root = {
         dataset: { homepageStage: "opening", journeyInputReady: String(ready) },
@@ -20,12 +23,12 @@ function visit({ offset = 0, hash = "", back = false, locked = false, ready = fa
     let expire
     const ctx = {
         window, AbortController, scrollY: offset, innerWidth: 1280, innerHeight: 730,
-        location: { pathname: page.path, hash },
+        location: { pathname, hash },
         performance: { now: () => 100, getEntriesByType: () => [{ type: back ? "back_forward" : "reload" }] },
         document: { documentElement: { hasAttribute: () => locked }, querySelectorAll: () => [root] },
         setTimeout: callback => { expire = callback; return 1 }, clearTimeout() {},
     }
-    runInNewContext(script, ctx)
+    runInNewContext(install(route), ctx)
     function input(type = "wheel", fields = {}) {
         const event = Object.assign(new Event(type, { cancelable: true }), {
             deltaX: 0, deltaY: 120, deltaMode: 0, clientX: 640, clientY: 365, ...fields,
@@ -50,6 +53,15 @@ test("an unmounted tour releases input after the deadline", () => {
     assert.equal(visitState.input(), true)
     visitState.expire()
     assert.equal(visitState.input(), false)
+})
+
+test("the promoted homepage buffers the first gesture only at the root and after the guest gate opens", () => {
+    const home = visit({ route: "/" })
+    assert.equal(home.input(), true)
+    assert.equal(home.window.admiralTourStartup.take(), 120)
+    assert.equal(visit({ route: "/", locked: true }).input(), false)
+    assert.equal(visit({ route: "/", hash: "#orbit" }).input(), false)
+    assert.equal(visit({ route: "/", pathname: "/homepage-draft-3" }).window.admiralTourStartup, undefined)
 })
 
 test("article scroll, history restoration, guest gate, direct entry and ready players keep their input", () => {
