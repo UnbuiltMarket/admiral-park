@@ -55,13 +55,15 @@ if (location.search.includes('nativeTelemetry=1')) {
         const x = view.left + view.width / 2
         const y = view.top + view.height * .65
         const target = document.elementFromPoint(x,y) || camera
-        const finger = point => new Touch({ identifier:1, target, clientX:x, clientY:point })
         function move(name, point, active = true) {
-            const contact = finger(point)
-            target.dispatchEvent(new TouchEvent(name, {
-                bubbles:true, cancelable:true, changedTouches:[contact],
-                touches:active ? [contact] : [], targetTouches:active ? [contact] : [],
-            }))
+            const contact = { identifier:1, target, clientX:x, clientY:point }
+            const event = new Event(name, { bubbles:true, cancelable:true })
+            Object.defineProperties(event, {
+                changedTouches:{value:[contact]},
+                touches:{value:active ? [contact] : []},
+                targetTouches:{value:active ? [contact] : []},
+            })
+            target.dispatchEvent(event)
         }
         move('touchstart',y)
         for (let i = 1; i <= 10; i++) {
@@ -71,20 +73,38 @@ if (location.search.includes('nativeTelemetry=1')) {
         move('touchend',y-distance,false)
     }
     void (async () => {
+        const direct = new URLSearchParams(location.search).has('direct')
+        let openingDirectOrbit = false
+        function continueWithDirectOrbit() {
+            openingDirectOrbit = true
+            location.replace(location.pathname + '?nativeTelemetry=1&direct=1#orbit')
+        }
         try {
-            if (!await waitFor('opening', () => Boolean(cue('opening')))) return
-            cue('opening')?.click()
-            if (!await waitFor('building', () => Boolean(cue('neighborhood')))) return
-            cue('neighborhood')?.click()
-            if (!await waitFor('garden', () => Boolean(cue('garden')))) return
-            await delay(1500)
-            await capture('garden-delayed')
-            window.scrollBy({ top:86, behavior:'instant' })
-            await delay(150)
-            await capture('garden-before-tap')
-            cue('garden')?.click()
-            await waitFor('seq03', () => root()?.dataset.homepageStage === 'orbitApproach', 6000)
-            if (!await waitFor('orbit', () => root()?.dataset.homepageStage === 'orbit' &&
+            if (!direct) {
+                if (!await waitFor('opening', () => cue('opening') && root()?.dataset.journeyInputReady === 'true')) {
+                    continueWithDirectOrbit()
+                    return
+                }
+                await delay(1800)
+                cue('opening')?.click()
+                if (!await waitFor('building', () => Boolean(cue('neighborhood')))) {
+                    continueWithDirectOrbit()
+                    return
+                }
+                cue('neighborhood')?.click()
+                if (!await waitFor('garden', () => Boolean(cue('garden')))) {
+                    continueWithDirectOrbit()
+                    return
+                }
+                await delay(1500)
+                await capture('garden-delayed')
+                window.scrollBy({ top:86, behavior:'instant' })
+                await delay(150)
+                await capture('garden-before-tap')
+                cue('garden')?.click()
+                await waitFor('seq03', () => root()?.dataset.homepageStage === 'orbitApproach', 6000)
+            }
+            if (!await waitFor(direct ? 'orbit-direct' : 'orbit', () => root()?.dataset.homepageStage === 'orbit' &&
                 root()?.dataset.orbitState === 'checkpoint')) return
             await syntheticCameraSwipe(40)
             await delay(550)
@@ -95,7 +115,7 @@ if (location.search.includes('nativeTelemetry=1')) {
         } catch (error) {
             await capture('telemetry-error', { error:String(error) })
         } finally {
-            await capture('done')
+            if (!openingDirectOrbit) await capture('done')
         }
     })()
 }
