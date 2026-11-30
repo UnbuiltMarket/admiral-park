@@ -161,12 +161,37 @@ class Safari:
         element = self.call("POST", "/element", {"using":"css selector","value":selector})
         self.call("POST", f"/element/{next(iter(element.values()))}/click", {})
 
+    def dismiss_safari_onboarding(self):
+        self.native()
+        try:
+            source = self.call("GET", "/source")
+            if "View Bookmarks" not in source and "You can now view these items" not in source:
+                return
+            print("Dismissing the native Safari toolbar tip", flush=True)
+            close = self.call("POST", "/elements", {"using":"-ios predicate string",
+                "value":'type == "XCUIElementTypeButton" AND (name == "Close" OR name == "Dismiss")'})
+            if close:
+                self.call("POST", f"/element/{next(iter(close[0].values()))}/click", {})
+            else:
+                # The small close glyph is at the top right of this identified tip.
+                rect = self.call("GET", "/window/rect")
+                x, y = round(rect["width"] * .906), round(rect["height"] * .71)
+                self.call("POST", "/execute/sync", {"script":"mobile: tap","args":[{"x":x,"y":y}]})
+            time.sleep(.4)
+            after = self.call("GET", "/source")
+            assert "View Bookmarks" not in after and "You can now view these items" not in after, (
+                "The native Safari toolbar tip remained after dismissal"
+            )
+        finally:
+            self.web()
+
 
 def run():
     driver = Safari()
     try:
         driver.web()
         driver.call("POST","/url", {"url":FIXTURE})
+        driver.dismiss_safari_onboarding()
         opening = driver.wait("opening", lambda state: state.get("stage") == "opening")
         assert opening["width"] < 768 and opening["width"] < opening["height"]
         driver.swipe(.77,.46)
@@ -207,6 +232,12 @@ def run():
             assert samples["orbit-long-up"]["scrollY"] > samples["orbit-short-up"]["scrollY"] + 12, (
                 "The dedicated upward swipe must still navigate down the page"
             )
+    except Exception:
+        try:
+            driver.capture("blocked")
+        except Exception:
+            pass
+        raise
     finally:
         try:
             driver.call("DELETE", "")

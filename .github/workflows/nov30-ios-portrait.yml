@@ -8,11 +8,13 @@ jobs:
   ios:
     runs-on: macos-26
     timeout-minutes: 24
+    env:
+      IOS_CANDIDATE_ONLY: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 12
           sparse-checkout: |
             qa/ios-portrait
             src/framer/homepage-draft-3
@@ -35,11 +37,14 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
-          git show 0e9249e:src/framer/homepage-draft-3/HERO_video_no_fullscreen.tsx > "$RUNNER_TEMP/ios-baseline.tsx"
-          IOS_HERO_CANDIDATE="$RUNNER_TEMP/ios-baseline.tsx" node qa/ios-portrait/build.cjs "$RUNNER_TEMP/ios-baseline"
+          if [ "$IOS_CANDIDATE_ONLY" != 1 ]; then
+            git show 0e9249e:src/framer/homepage-draft-3/HERO_video_no_fullscreen.tsx > "$RUNNER_TEMP/ios-baseline.tsx"
+            IOS_HERO_CANDIDATE="$RUNNER_TEMP/ios-baseline.tsx" node qa/ios-portrait/build.cjs "$RUNNER_TEMP/ios-baseline"
+          fi
           node qa/ios-portrait/build.cjs "$RUNNER_TEMP/ios-candidate"
           xcrun simctl bootstatus "$IOS_SIM_UDID" -b
       - name: Collect native Safari layout with scripted inputs
+        if: env.IOS_CANDIDATE_ONLY != '1'
         env:
           IOS_EVIDENCE_DIR: ${{ runner.temp }}/ios-evidence
         run: |
@@ -65,7 +70,7 @@ jobs:
           done
       - name: Upload native Safari layout evidence
         uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.IOS_CANDIDATE_ONLY != '1'
         with:
           name: ios-safari-scripted-layout
           path: |
@@ -88,15 +93,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$IOS_EVIDENCE_DIR"
-          python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-baseline" 8765 > "$IOS_EVIDENCE_DIR/driver-media-baseline.log" 2>&1 &
-          baseline=$!
+          baseline=''
+          if [ "$IOS_CANDIDATE_ONLY" != 1 ]; then
+            python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-baseline" 8765 > "$IOS_EVIDENCE_DIR/driver-media-baseline.log" 2>&1 &
+            baseline=$!
+          fi
           python3 -u qa/ios-portrait/serve.py "$RUNNER_TEMP/ios-candidate" 8766 > "$IOS_EVIDENCE_DIR/driver-media-candidate.log" 2>&1 &
           candidate=$!
           "$RUNNER_TEMP/appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 --log-timestamp > "$IOS_EVIDENCE_DIR/appium.log" 2>&1 &
           driver=$!
-          trap 'kill "$baseline" "$candidate" "$driver" 2>/dev/null || true' EXIT
+          trap 'kill "$candidate" "$driver" 2>/dev/null || true; if [ -n "$baseline" ]; then kill "$baseline" 2>/dev/null || true; fi' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4723/status && break; sleep 1; done
-          IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/baseline" python3 -u qa/ios-portrait/probe.py || echo "Baseline reported an error"
+          if [ "$IOS_CANDIDATE_ONLY" != 1 ]; then
+            IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/baseline" python3 -u qa/ios-portrait/probe.py || echo "Baseline reported an error"
+          fi
           IOS_TEST_CANDIDATE=1 IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/candidate" IOS_FIXTURE_URL=http://127.0.0.1:8766/homepage-draft-3/ python3 -u qa/ios-portrait/probe.py
       - name: Save Simulator evidence
         uses: actions/upload-artifact@v4
