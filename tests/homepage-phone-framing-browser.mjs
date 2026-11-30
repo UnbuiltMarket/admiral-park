@@ -38,9 +38,9 @@ async function mountFixture(page) {
         #fixture-nav { position: fixed; z-index: 100; top: 8px; inset-inline: 8px; height: 46px; background: #d4dee4 }
         #fixture-article { min-height: 230dvh; padding: 4rem 1rem; background: #eef4f5 }</style></head>
         <body><nav id="fixture-nav" aria-label="Admiral Park"></nav>
-        <main><section id="fixture-stage" data-framer-name="Hero Orbit Stage">
+        <main><div><section id="fixture-stage" data-framer-name="Hero Orbit Stage">
         <div data-admiral-homepage data-homepage-stage="opening"><img data-ssr-poster src="/${openingPoster}" alt="Admiral Park"></div>
-        </section><article id="fixture-article"><h1>A környék fejlesztése</h1></article></main></body></html>`
+        </section></div><article id="fixture-article"><h1>A környék fejlesztése</h1></article></main></body></html>`
     await page.route(fixtureUrl, route => route.fulfill({ contentType: "text/html", body: markup }))
     const assets = /https?:\/\/(?:homepage\.test|raw\.githubusercontent\.com|cdn\.jsdelivr\.net)\/.*(?:assets|data)\//
     await page.route(assets, route => {
@@ -134,10 +134,11 @@ async function state(page) {
         }
         const nav = visibleRect('#fixture-nav,[data-framer-name="Header || Appear"] [data-framer-name="Navbar"]')
         const article = visibleRect('#fixture-article,[data-framer-name="Helyszín, kert és műszaki adatok"]')
+        const card = rect(root.querySelector(".orbit-studio-mobile-panel"))
         return { scroll: scrollY, height: innerHeight, body: getComputedStyle(document.body).position,
             top: rect(root)?.top, bottom: rect(root)?.bottom, camera: rect(root.querySelector("[data-orbit-viewport]"))?.top,
             garden: rect(root.querySelector('[data-phone-sequence-story="garden"] h2'))?.top, navEnd: nav?.bottom,
-            article: article?.top, frame: root.dataset.orbitFrame }
+            article: article?.top, cardBottom: card?.bottom, frame: root.dataset.orbitFrame }
     })
 }
 
@@ -230,6 +231,25 @@ try {
     const exited = await state(page)
     assert.equal(exited.frame, turned.frame, "A deliberate upward swipe opens the next section without turning the camera")
     assert.ok(Math.abs(exited.article) <= 2, "The following article aligns to the viewport")
+    // Safari changes the visual viewport as its chrome collapses and reappears.
+    // The absolute position of the article and the card above it must stay put.
+    const articleY = exited.scroll + exited.article
+    const cardY = exited.scroll + exited.cardBottom
+    for (const height of [844, 678]) {
+        await page.setViewportSize({ width: viewport.width, height })
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        const reading = await state(page)
+        assert.ok(Math.abs(reading.scroll + reading.article - articleY) <= 1, "The infographic stays at its document position")
+        assert.ok(Math.abs(reading.scroll + reading.cardBottom - cardY) <= 1, "The Orbit card stays at its document position")
+    }
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
+    await page.waitForFunction(() => {
+        const root = [...document.querySelectorAll("[data-phone-tour-layout]")].find(e => e.getBoundingClientRect().width)
+        return root && Math.abs(root.getBoundingClientRect().bottom - (visualViewport?.height || innerHeight)) <= 2
+    })
+    const returned = await state(page)
+    assert.ok(returned.cardBottom <= returned.bottom && returned.bottom - returned.cardBottom < 40,
+        "The card fits above the safe-area inset when Orbit becomes active again")
     assert.deepEqual(errors, [])
     console.log(`${engine} ${browser.version()} passed phone cue framing, Orbit turn and deliberate swipe exit.`)
 } finally { await browser.close() }

@@ -974,9 +974,9 @@ const homepageMobileOrbitStyles = `
         padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
     }
     [data-admiral-homepage] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] [data-orbit-housing] {
-        align-self: start; height: 100%;
-        max-height: calc(var(--studio-bleed-height) + var(--studio-scene-gap) + clamp(226px, 37svh, 345px));
-        grid-template-rows: var(--studio-bleed-height) minmax(0, 1fr);
+        align-self: stretch; height: 100%; max-height: none;
+        /* Keep room for the plan, metrics and inquiry on short portrait screens. */
+        grid-template-rows: min(var(--studio-bleed-height), max(104px, calc(100% - 220px))) minmax(0, 1fr);
     }
     [data-admiral-homepage] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] [data-orbit-housing] .orbit-studio-image-slot {
         width: calc(100% + var(--studio-phone-left) + var(--studio-phone-right));
@@ -5274,6 +5274,12 @@ const orbitApartmentStudioStyles = `
     [data-portrait-flight-layout][data-homepage-stage="opening"]:not([data-phone-opening-intro]) [data-admiral-hero-video] { opacity: 1 !important; }
     [data-portrait-flight-layout] [data-flight-media] picture img:not([src]):not([data-portrait-opening-still]) { visibility: hidden; }
     [data-portrait-flight-layout] [data-portrait-opening-still] { display: block; }
+    :has(> [data-framer-name="Hero Orbit Stage"] [data-phone-tour-layout]),
+    [data-framer-name="Hero Orbit Stage"]:has([data-phone-tour-layout]),
+    [data-framer-name="Hero Orbit Stage"] > :has([data-phone-tour-layout]),
+    [data-phone-tour-layout] {
+        height: var(--admiral-phone-tour-height, 100dvh) !important;
+    }
 }
 [data-flight-media] { position: absolute; inset: 0; }
 [data-native-flight] > [data-flight-media] {
@@ -9048,10 +9054,36 @@ export default function AdmiralHomepageStudio(
         ancestors.forEach((element) =>
             inlineVisibility.set(element, visibilityKey(element))
         )
+        const phoneSlot = useGitHubAssets && portraitStoryOverlays
+            ? root.closest<HTMLElement>('[data-framer-name="Hero Orbit Stage"]')?.parentElement
+            : null
+        const portrait = window.matchMedia(PORTRAIT_PHONE)
+        const viewport = window.visualViewport
+        let lastWidth = 0
+        function fitPhoneTour(box: DOMRect) {
+            if (!phoneSlot || !box.width) return
+            if (!portrait.matches) {
+                if (lastWidth) phoneSlot.style.removeProperty("--admiral-phone-tour-height")
+                lastWidth = 0
+                return
+            }
+            // Once the tour leaves the top, browser chrome must not resize the content
+            // above the reader. Refresh on return, rotation or a true width change.
+            if (lastWidth === box.width && !homepageTourAligned(box)) return
+            if (viewport && Math.abs(viewport.scale - 1) > .01) return
+            if (document.activeElement?.matches('textarea,input:not([type="range"]):not([type="button"]):not([type="submit"]),[contenteditable="true"]')) return
+            const height = viewport?.height || window.innerHeight
+            if (height <= 0) return
+            lastWidth = box.width
+            const value = height + "px"
+            if (phoneSlot.style.getPropertyValue("--admiral-phone-tour-height") !== value)
+                phoneSlot.style.setProperty("--admiral-phone-tour-height", value)
+        }
         let frame: number | null = null
         const update = () => {
             frame = null
             const box = root.getBoundingClientRect()
+            fitPhoneTour(box)
             const hidden =
                 !root.isConnected ||
                 ancestors.some((element) => {
@@ -9104,9 +9136,15 @@ export default function AdmiralHomepageStudio(
             if (watched.has(event.target as HTMLElement)) schedule()
         }
         // IntersectionObserver can stay intersecting throughout a gradual return to the top.
-        const scroll = () => setHostAligned(homepageTourAligned(root.getBoundingClientRect()))
+        const scroll = () => {
+            const box = root.getBoundingClientRect()
+            const aligned = homepageTourAligned(box)
+            if (aligned) fitPhoneTour(box)
+            setHostAligned(aligned)
+        }
         window.addEventListener("scroll", scroll, { passive: true })
         window.addEventListener("resize", schedule)
+        if (phoneSlot) viewport?.addEventListener("resize", schedule)
         window.addEventListener("transitionend", end, true)
         window.addEventListener("animationend", end, true)
         resize.observe(root)
@@ -9118,11 +9156,15 @@ export default function AdmiralHomepageStudio(
             mutations.disconnect()
             window.removeEventListener("scroll", scroll)
             window.removeEventListener("resize", schedule)
+            if (phoneSlot) {
+                viewport?.removeEventListener("resize", schedule)
+                phoneSlot.style.removeProperty("--admiral-phone-tour-height")
+            }
             window.removeEventListener("transitionend", end, true)
             window.removeEventListener("animationend", end, true)
             if (frame !== null) cancelAnimationFrame(frame)
         }
-    }, [staticRenderer])
+    }, [staticRenderer, useGitHubAssets, portraitStoryOverlays])
 
     React.useEffect(() => {
         const root = rootRef.current
@@ -11142,6 +11184,7 @@ export default function AdmiralHomepageStudio(
         <div
             ref={rootRef}
             data-admiral-homepage=""
+            data-phone-tour-layout={useGitHubAssets && portraitStoryOverlays ? "" : undefined}
             data-phone-story-tuned={portraitStoryActive ? "" : undefined}
             data-phone-opening-intro={portraitOpeningIntro && !directOrbitEntry ? "" : undefined}
             data-admiral-fullscreen-fades=""
