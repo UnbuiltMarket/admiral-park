@@ -33,6 +33,18 @@ vm.runInNewContext(fs.readFileSync(path.join(sourceDir, 'tour-startup.framer.js'
 })
 if (!startup?.startsWith('<script>')) throw new Error('Missing the review route’s tour startup script')
 
+// The release copies this managed code to the guest route and renames its markers.
+const framing = fs.readFileSync(path.join(sourceDir, 'working-story-framing.framer.js'), 'utf8')
+const portraitTemplate = framing.match(/const code = `(<style[\s\S]+?<\/script>)`/)
+if (!portraitTemplate) throw new Error('Missing the portrait story framing')
+const portraitCode = portraitTemplate[1]
+    .replace('${workingPath}', route)
+    .replaceAll('data-admiral-working-story', 'data-admiral-guest-story')
+    .replaceAll('admiral-working-story-framing', 'admiral-guest-story-framing')
+    .replaceAll('admiralpark:working-story-framing', 'admiralpark:guest-story-framing')
+    .replaceAll('admiral-working-intro', 'admiral-guest-intro')
+    .replaceAll('admiral-phone-site-map-in', 'admiral-guest-phone-site-map-in')
+
 const modules = files.map(fileName => {
     const candidate = fileName === 'HERO_video_no_fullscreen.tsx' && process.env.IOS_HERO_CANDIDATE
     let source = fs.readFileSync(candidate || path.join(sourceDir, fileName), 'utf8')
@@ -53,7 +65,15 @@ const modules = files.map(fileName => {
     }
     return [fileName, outputText]
 })
-const props = require('./props.json')
+const props = {
+    ...require('./props.json'),
+    portraitStoryOverlays: true,
+    portraitApproachVideo: '/assets/videos/homepage/seq-03/portrait/seq3-v2.mp4',
+    phoneSequenceCopy: {
+        gardenTitle: 'Találja meg az Önnek leginkább megfelelő otthont.',
+        gardenBody: 'Fedezze fel az Admiral Park lakásait interaktív lakáskeresőnk segítségével.',
+    },
+}
 const render = `const modules = {
     react: React,
     framer: {useIsStaticRenderer: () => false, addPropertyControls() {}, ControlType: new Proxy({}, {get: (_, key) => key})},
@@ -100,6 +120,7 @@ fs.writeFileSync(path.join(pageDir, 'index.html'), `<!doctype html>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <title>Admiral Park tour review</title>
     ${startup}
+    ${portraitCode}
     <style>
         * { box-sizing: border-box }
         html,body { width: 100%; margin: 0 }
