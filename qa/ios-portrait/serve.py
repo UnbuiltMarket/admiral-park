@@ -1,0 +1,54 @@
+"""Serve the isolated tour and single-range media requests on the host loopback."""
+
+import functools
+import re
+import shutil
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class TourHandler(SimpleHTTPRequestHandler):
+    byte_range = None
+
+    def send_head(self):
+        self.byte_range = None
+        requested = self.headers.get("Range", "")
+        path = Path(self.translate_path(self.path))
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", requested)
+        if not path.is_file() or not match:
+            return super().send_head()
+        size = path.stat().st_size
+        start = int(match[1])
+        stop = min(int(match[2]) if match[2] else size - 1, size - 1)
+        if start > stop:
+            self.send_error(416)
+            return None
+        self.byte_range = start, stop
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {start}-{stop}/{size}")
+        self.send_header("Content-Length", str(stop - start + 1))
+        self.end_headers()
+        return path.open("rb")
+
+    def copyfile(self, source, output):
+        if not self.byte_range:
+            shutil.copyfileobj(source, output)
+            return
+        start, stop = self.byte_range
+        source.seek(start)
+        remaining = stop - start + 1
+        while remaining:
+            chunk = source.read(min(remaining, 65536))
+            if not chunk:
+                break
+            output.write(chunk)
+            remaining -= len(chunk)
+
+
+server = ThreadingHTTPServer(
+    ("127.0.0.1", 8765), functools.partial(TourHandler, directory=sys.argv[1])
+)
+server.serve_forever()
