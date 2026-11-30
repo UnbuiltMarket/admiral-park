@@ -10,7 +10,7 @@ const guestPreview = `<style>
 html[data-admiral-guest-locked],html[data-admiral-guest-locked] body { overflow: hidden !important; }
 html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 #admiral-guest-gate {
-    --review-photo: url("https://cdn.jsdelivr.net/gh/UnbuiltMarket/admiral-park@a3ff5a346f501a0d2af5b4466c2d2f95b30a3fb0/assets/orbit-compat-v06/stills/seq02-end.webp");
+    --review-photo: url("https://cdn.jsdelivr.net/gh/UnbuiltMarket/admiral-park@a3ff5a346f501a0d2af5b4466c2d2f95b30a3fb0/assets/orbit-compat-v06/stills/seq01-start.webp");
     position: fixed; inset: 0; z-index: 100000; isolation: isolate; box-sizing: border-box;
     margin: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
     overflow-x: hidden; overflow-y: auto; border: 0; clip-path: inset(0); color: #143451; background: #254962;
@@ -23,9 +23,9 @@ html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: h
     position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: paint;
 }
 #admiral-guest-gate [data-guest-photo]::before {
-    content: ""; position: absolute; inset: -24px;
-    background: linear-gradient(160deg, rgb(8 33 54 / 26%), rgb(10 32 50 / 50%)), var(--review-photo) center / cover no-repeat;
-    filter: blur(18px);
+    content: ""; position: absolute; inset: -4px;
+    background: linear-gradient(160deg, rgb(8 33 54 / 6%), rgb(10 32 50 / 12%)), var(--review-photo) center / cover no-repeat;
+    filter: blur(2px);
 }
 #admiral-guest-gate form {
     box-sizing: border-box; width: min(100%, 396px); min-width: 0; padding: clamp(18px, 5vw, 26px); margin: 0;
@@ -48,12 +48,22 @@ html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: h
     background: linear-gradient(145deg, #256ba0, #154876 67%, #123c61);
     font-size: 14px; font-weight: 650; cursor: pointer;
 }
-#admiral-guest-gate :is(input,button):focus-visible { outline: 2px solid #105889; outline-offset: 2px; }
+#admiral-guest-gate :is(input,button,a):focus-visible { outline: 2px solid #105889; outline-offset: 2px; }
 #admiral-guest-gate [data-guest-error] { margin: 0; color: #9b252d; font-size: 13px; line-height: 1.4; }
 #admiral-guest-gate [data-guest-error]:empty { display: none; }
-@media (orientation: portrait) {
-    #admiral-guest-gate { --review-photo: url("https://cdn.jsdelivr.net/gh/UnbuiltMarket/admiral-park@d1378960808e1163e9abb27c8d5cd74c30ed461d/assets/videos/homepage/seq-02/portrait/pool.webp"); }
-    #admiral-guest-gate [data-guest-photo]::before { background-position: 50% 65%; }
+#admiral-guest-gate [data-guest-contacts] { border-top: 1px solid #afc3d1; padding-top: 12px; font-size: 14px; line-height: 1.4; }
+#admiral-guest-gate [data-guest-contacts] p { margin: 0 0 4px; font-weight: 600; }
+#admiral-guest-gate [data-guest-contacts] a {
+    display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0 10px;
+    min-height: 44px; color: #164e75; text-decoration: underline; text-underline-offset: 3px;
+}
+#admiral-guest-gate [data-guest-contacts] a[href^="tel:"] { text-decoration: none; }
+#admiral-guest-gate [data-guest-contacts] a[href^="tel:"] span:last-child {
+    white-space: nowrap; font-variant-numeric: tabular-nums; text-decoration: underline;
+}
+@media (max-width: 767px) and (orientation: portrait) {
+    #admiral-guest-gate { --review-photo: url("https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/aab029cbcc11fe6deb90ade8104db1a3f704d6e7/assets/videos/homepage/seq-01/portrait/lake-opening-still.webp"); }
+    #admiral-guest-gate [data-guest-photo]::before { background-position: center bottom; }
 }
 </style>
 <script>
@@ -104,12 +114,18 @@ html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: h
         gate.innerHTML = [
             '<div data-guest-photo aria-hidden="true"></div>',
             '<form method="post">',
-            '<label id="admiral-guest-label" for="admiral-guest-password" tabindex="-1" autofocus>Jelszó</label>',
+            '<label id="admiral-guest-label" for="admiral-guest-password" tabindex="-1" autofocus>Egyedi azonosító</label>',
             '<div data-guest-fields>',
             '<input id="admiral-guest-password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="admiral-guest-error">',
             '<button type="submit">Belépés</button>',
             '</div>',
             '<p id="admiral-guest-error" data-guest-error role="alert"></p>',
+            '<section data-guest-contacts aria-labelledby="admiral-guest-help">',
+            '<p id="admiral-guest-help">Egyedi azonosítójáért keresse értékesítőinket.</p>',
+            '<a href="tel:+36303757574"><span>Nagy Dominik</span><span>+36 30 375 7574</span></a>',
+            '<a href="tel:+36303874677"><span>Nagy György</span><span>+36 30 387 4677</span></a>',
+            '<a href="mailto:info@admiralpark.hu">info@admiralpark.hu</a>',
+            '</section>',
             '</form>',
         ].join("");
         const form = gate.querySelector("form");
@@ -129,7 +145,7 @@ html[data-admiral-guest-locked] body > :not(#admiral-guest-gate) { visibility: h
                 const candidate = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input.value.trim()));
                 const result = Array.from(new Uint8Array(candidate), byte => byte.toString(16).padStart(2, "0")).join("");
                 if (result !== digest) {
-                    error.textContent = "A megadott jelszó nem megfelelő.";
+                    error.textContent = "A megadott azonosító nem megfelelő.";
                     input.setAttribute("aria-invalid", "true");
                     input.focus();
                     input.select();

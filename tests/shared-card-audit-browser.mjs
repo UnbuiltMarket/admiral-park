@@ -41,8 +41,10 @@ try {
     await page.setViewportSize(viewport);
     for(const id of ['A001','C303']){
       await page.evaluate(id=>ctrl.open(id),id);await page.waitForTimeout(80);
-      const expectedPrice=new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}).format(JSON.parse(data).apartments.find(apartment=>apartment.id===id).price);
-      check(`${id} ${viewport.width}×${viewport.height} shows its full HUF price`,await card.locator('.price-value').innerText()===expectedPrice&&await card.locator('.price-unit').innerText()==='Ft');
+      const oldPrice=JSON.parse(data).apartments.find(apartment=>apartment.id===id).price;
+      const expectedPrice=Number.isFinite(oldPrice)?new Intl.NumberFormat('hu-HU',{maximumFractionDigits:2}).format(oldPrice):null;
+      const detailsText=await card.locator('#detail-dialog').innerText();
+      check(`${id} ${viewport.width}×${viewport.height} keeps its asking price private`,await card.locator('.detail-price').count()===0&&(!expectedPrice||!detailsText.includes(expectedPrice)));
       await card.locator('[data-detail-tab="rooms"]').evaluate(button=>button.click());await page.waitForTimeout(60);
       check(`${id} has one room list and no alternate room tabs`,await card.locator('.detail-rooms').count()===1&&await card.locator('[data-room-view]').count()===0);
       for(const view of ['unit']){
@@ -51,14 +53,14 @@ try {
           const state=await page.evaluate(view=>{
             const panel=card.querySelector('.detail-rooms'),frame=panel.querySelector('.room-page'),dialog=card.querySelector('#detail-dialog'),close=dialog.querySelector('[data-close]');
             const list=frame.querySelector('ol,ul'),rows=[...list.children],rect=frame.getBoundingClientRect(),bounds=dialog.getBoundingClientRect(),closeBounds=close.getBoundingClientRect();
-            return {rows:rows.filter(row=>!row.hidden).map(row=>{const b=row.getBoundingClientRect(),name=row.querySelector('.room-name'),area=row.querySelector('.room-area'),range=document.createRange();if(name)range.selectNodeContents(name);return {index:rows.indexOf(row),top:b.top,bottom:b.bottom,left:b.left,right:b.right,nameRight:name?range.getBoundingClientRect().right:null,areaLeft:area?.getBoundingClientRect().left};}),count:rows.length,frame:rect.toJSON(),bounds:bounds.toJSON(),close:closeBounds.toJSON(),price:dialog.querySelector('.detail-price').getBoundingClientRect().toJSON(),scroll:dialog.scrollHeight,client:dialog.clientHeight,more:!!panel.querySelector('.room-pagination:not([hidden]) [data-room-page="1"]:not(:disabled)')};
+            return {rows:rows.filter(row=>!row.hidden).map(row=>{const b=row.getBoundingClientRect(),name=row.querySelector('.room-name'),area=row.querySelector('.room-area'),range=document.createRange();if(name)range.selectNodeContents(name);return {index:rows.indexOf(row),top:b.top,bottom:b.bottom,left:b.left,right:b.right,nameRight:name?range.getBoundingClientRect().right:null,areaLeft:area?.getBoundingClientRect().left};}),count:rows.length,frame:rect.toJSON(),bounds:bounds.toJSON(),close:closeBounds.toJSON(),inquiry:dialog.querySelector('.detail-inquiry').getBoundingClientRect().toJSON(),scroll:dialog.scrollHeight,client:dialog.clientHeight,more:!!panel.querySelector('.room-pagination:not([hidden]) [data-room-page="1"]:not(:disabled)')};
           },view);
           check(`${id} ${view} ${viewport.width}×${viewport.height} room frame has space`,state.frame.height>10);
           check(`${id} ${view} ${viewport.width}×${viewport.height} all shown rooms fit`,state.rows.length>0&&state.rows.every(row=>row.top>=state.frame.top-.6&&row.bottom<=state.frame.bottom+.6&&row.left>=state.frame.left-.6&&row.right<=state.frame.right+.6));
           check(`${id} room names stay clear of their areas`,state.rows.every(row=>row.nameRight===null||row.areaLeft===undefined||row.nameRight<=row.areaLeft+.6));
           check(`${id} ${view} ${viewport.width}×${viewport.height} popup stays inside screen`,state.bounds.left>0&&state.bounds.top>0&&state.bounds.right<viewport.width&&state.bounds.bottom<viewport.height&&state.close.top>=state.bounds.top&&state.close.bottom<=state.bounds.bottom);
           check(`${id} ${view} ${viewport.width}×${viewport.height} popup needs no scrolling`,state.scroll<=state.client+1);
-          if(viewport.width<=600&&viewport.height>450)check(`${id} room list stays above the price`,state.frame.bottom<=state.price.top+1);
+          if(viewport.width<=600&&viewport.height>450)check(`${id} room list stays above the inquiry action`,state.frame.bottom<=state.inquiry.top+1);
           for(const row of state.rows)seen.add(row.index);
           if(!state.more){check(`${id} ${view} ${viewport.width}×${viewport.height} every room is reachable`,seen.size===state.count);break;}
           await card.locator('.detail-rooms [data-room-page="1"]').click();await page.waitForTimeout(20);

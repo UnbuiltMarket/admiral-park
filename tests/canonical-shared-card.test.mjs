@@ -86,14 +86,14 @@ test('both editable Framer consumers import and mount the sole canonical detail 
 function renderDetail(apartment){
   const dialog={dataset:{},innerHTML:'',querySelector(){return {style:{setProperty(){}}};}};
   const context={apartment,byId:()=>apartment,$:()=>dialog,mediaEntries:()=>[],floorText:()=> 'Földszint',
-    assetUrl:()=>null,esc:String,number:{format:String},priceNumber:{format:String},hasNumber:Number.isFinite,
-    detailRooms:()=>'',detailPlan:()=>'',inquiry:()=>'',downloadLink:()=>'',shareControl:()=>'',saveButton:()=>'',
-    apartmentPrice:()=> 'Ár kérésre',statusText:()=> 'Elérhető',factsSignature:()=>'',openDialog(){},initializeDetailImages(){},
+    assetUrl:()=>null,esc:String,number:{format:String},hasNumber:Number.isFinite,
+    detailRooms:()=>'',detailPlan:()=>'',inquiry:()=>'<a>Érdeklődöm</a>',downloadLink:()=>'',shareControl:()=>'',saveButton:()=>'',
+    statusText:()=> 'Elérhető',factsSignature:()=>'',openDialog(){},initializeDetailImages(){},
     ResizeObserver:class{observe(){}},requestAnimationFrame(){},fitDetailRooms(){}};
-  vm.runInNewContext('let selectedPlanRoom=null,hoverPlanRoom=null,focusedPlanRoom=null,detailResize=null,renderedFactsSignature="";\n'+['detailMetric','detailMetrics','detailPrice','detailUnitMeta','detail'].map(name=>card.get(name)).join('\n')+'\ndetail(apartment.id);',context);
+  vm.runInNewContext('let selectedPlanRoom=null,hoverPlanRoom=null,focusedPlanRoom=null,detailResize=null,renderedFactsSignature="";\n'+['detailMetric','detailMetrics','detailUnitMeta','detail'].map(name=>card.get(name)).join('\n')+'\ndetail(apartment.id);',context);
   return dialog.innerHTML;
 }
-test('rendered shared card keeps Lakásszám in its metrics row and gross-price copy in the footer',()=>{
+test('rendered shared card keeps Lakásszám and inquiry without publishing the asking price',()=>{
   for(const garden of [null,12.5]){
     const html=renderDetail({id:'A001',building:'A',apartmentType:'T1',areaInterior:50,areaTerrace:8,areaGarden:garden,price:75000000,status:'available'});
     const metrics=html.match(/<dl class="detail-metrics([^"]*)">([\s\S]*?)<\/dl>/);
@@ -102,14 +102,23 @@ test('rendered shared card keeps Lakásszám in its metrics row and gross-price 
     assert.deepEqual(labels,garden?['Lakásszám','Beltér','Erkély','Kert']:['Lakásszám','Beltér','Erkély']);
     assert.match(metrics[2],/^<div class="detail-id-metric"><dt>Lakás<wbr>szám<\/dt><dd><h2 class="detail-apartment-number">A001<\/h2>/);
     assert.equal(metrics[1].includes('has-garden'),garden!==null);
-    const price=html.match(/<div class="detail-price">([\s\S]*?)<\/p><\/div>/)?.[1];
-    assert.ok(price);assert.match(price,/price-value">75000000<\/span>/);assert.match(price,/price-unit">Ft<\/small>/);assert.doesNotMatch(price,/M Ft|Bruttó vételár/);
-    assert.match(html,/<p class="detail-illustration-note">[^<]*Bruttó vételár\.<\/p>/);
+    assert.doesNotMatch(html,/detail-price|75[\s,.]?000[\s,.]?000|M Ft|Bruttó vételár/);
+    assert.match(html,/<div class="detail-inquiry"><a>Érdeklődöm<\/a><\/div>/);
+    assert.match(html,/<p class="detail-illustration-note">Az alaprajz illusztráció\. Bútorozatlan átadás\.<\/p>/);
   }
   assert.match(styles,/#detail-dialog \.detail-metrics \{[^}]*repeat\(3,/);
   assert.match(styles,/#detail-dialog \.detail-metrics\.has-garden \{[^}]*repeat\(4,/);
   assert.match(styles,/#detail-dialog \.detail-core \{[^}]*display: flex;[^}]*flex-direction: column;/);
   assert.doesNotMatch(card.get('detail'),/\buseUrl\b|\bhistory\b/,'Consumers own apartment URL state');
+});
+
+test('shared apartment text omits asking prices from native sharing, email and WhatsApp',()=>{
+  const sharePayload=vm.runInNewContext(card.get('sharePayload')+'\nsharePayload;',{
+    area:value=>`${value} m²`,apartmentLink:id=>`https://admiralpark.hu/lista?apartment=${id}`,
+  });
+  const payload=sharePayload({id:'A001',areaInterior:50,areaTerrace:8,price:75000000});
+  assert.equal(payload.text,'Admiral Park A001 lakás · 50 m² beltér · 8 m² erkély');
+  assert.match(card.get('shareControl'),/payload\.text/);
 });
 
 test('canonical card keeps selected-apartment PDF actions and cancellation',()=>{

@@ -8,7 +8,7 @@ const root=new URL('../',import.meta.url),read=file=>readFile(new URL(file,root)
 const [listRuntime,listCss,shell,json,buttonRuntime,floorplanRuntime]=await Promise.all(['src/shared/apartment-list/app.js','src/shared/apartment-list/styles.css','src/shared/apartment-list/shell.html','data/apartment-details.json','src/shared/ui/frosted-button.js','src/shared/ui/floorplan.js'].map(read));
 const runtime=(buttonRuntime+'\n'+floorplanRuntime).replace(/^export /gm,'')+'\n'+listRuntime,css=listCss+'\n'+FROSTED_BUTTON_CSS;
 const dataset=JSON.parse(json),require=createRequire(import.meta.url);
-dataset.apartments.find(a=>a.id==='A001').status='under_negotiation';
+Object.assign(dataset.apartments.find(a=>a.id==='A001'),{status:'under_negotiation',areaGarden:null});
 dataset.apartments.find(a=>a.id==='A002').areaGarden=12;
 dataset.apartments.find(a=>a.id==='A003').status='reserved';
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE_PATH||'playwright');

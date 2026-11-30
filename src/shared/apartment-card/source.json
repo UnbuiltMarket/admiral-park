@@ -2,27 +2,27 @@
   "schemaVersion": "2.0",
   "sourceProject": "admiral-park",
   "description": "Canonical shared detail and media card used by both the orbit homepage and apartment list. Maintain these sources directly; historical snapshots are test fixtures only.",
-  "updated": "2026-11-25",
+  "updated": "2026-11-30",
   "canonicalSources": {
     "card-runtime.js": {
-      "sha256": "d0062deb112a6daf29e6f6c17bd174aed7bf5ab4fb19d2022a863ca04b7814d9",
-      "bytes": 66846
+      "sha256": "4b9ae9d5296c4faec570bd6bb4b7532841decc68d46c2230c56f9c7a4aab2144",
+      "bytes": 65789
     },
     "card.css": {
-      "sha256": "45146b4ff965f33f1b2e02ac246b773cb8abb9444665a43a0951809c55e5caf9",
-      "bytes": 67922
+      "sha256": "9c7f55e9a54b75d4f9db094350186b53d692fca45a4381684eb6ed175ca83f44",
+      "bytes": 65804
     },
     "card-shell.html": {
       "sha256": "93638e8f18b7a11da371804032266ac9c76932c21baeea10fa7bfe6068308370",
       "bytes": 250
     },
     "pdf-export.js": {
-      "sha256": "28cb5822966a82458ace88daf7d0b4c5d07467f837d710669a482d989698e017",
-      "bytes": 17886
+      "sha256": "8718174cb11bf59d4771a6c7501e96b101b1bda60c3db60b080990f8b9222643",
+      "bytes": 17510
     },
     "card-pdf-actions.js": {
-      "sha256": "42936211cb4b88c4bfe39fda5d71e9075ee3c6618eda3341f6545799dfe31f6b",
-      "bytes": 8135
+      "sha256": "33eab01d1c7e9beb3d2a6aedd404de16758cc42ae89d4baefebb1f87fe8edea9",
+      "bytes": 8027
     },
     "../ui/frosted-button.js": {
       "sha256": "2461efcce3579cf83bcf5d6852aec3d5a5a5c5db9a48d1fb22e2a9f6dd1ad117",

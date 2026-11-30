@@ -24,8 +24,8 @@ assert(source.apartments.length === 69, `Expected 69 confirmed apartments; found
 assert(source.schemaVersion === '1.0', 'Unsupported canonical apartment schema.');
 const ids = new Set();
 const knownStatuses = new Set(['available', 'under_negotiation', 'reserved', 'sold', 'unknown']);
-const numericFields = ['floor', 'rooms', 'bedrooms', 'areaInterior', 'areaTerrace', 'areaGarden', 'price'];
-const fields = ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'price', 'currency', 'priceIncludesVat', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note'];
+const numericFields = ['floor', 'rooms', 'bedrooms', 'areaInterior', 'areaTerrace', 'areaGarden'];
+const fields = ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note'];
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 const mediaImage = (value, illustrative = false) => {
     assert(plain(value) && typeof value.full === 'string' && value.full.length > 0, 'Apartment media requires a full image path.');
@@ -41,9 +41,6 @@ const apartments = source.apartments.map(apartment => {
     assert(knownStatuses.has(apartment.status), `Invalid status for ${apartment.id}.`);
     for (const key of numericFields) assert(apartment[key] === null || (typeof apartment[key] === 'number' && Number.isFinite(apartment[key]) && apartment[key] >= 0), `Invalid ${key} for ${apartment.id}.`);
     assert(apartment.floor === null || (Number.isSafeInteger(apartment.floor) && apartment.floor <= 3), `Invalid floor for ${apartment.id}.`);
-    assert(apartment.price === null || Number.isSafeInteger(apartment.price), `Invalid gross price for ${apartment.id}.`);
-    assert(apartment.currency === 'HUF', `Invalid currency for ${apartment.id}.`);
-    assert(apartment.priceIncludesVat === null || typeof apartment.priceIncludesVat === 'boolean', `Invalid VAT field for ${apartment.id}.`);
     const record = Object.fromEntries(fields.map(key => [key, apartment[key] ?? null]));
     record.maskColor = getApartmentMaskColor(apartment.id);
     if (plain(apartment.media)) {
@@ -68,10 +65,11 @@ for (const [key, layout] of Object.entries(source.roomLayouts || {})) {
 }
 assert(Object.keys(roomLayouts).length === 10, 'Expected the ten confirmed apartment-type plans.');
 for (const apartment of apartments) assert(roomLayouts[apartment.apartmentType], `Missing confirmed plan geometry for ${apartment.id}.`);
-const projectFields = ['id', 'name', 'city', 'locale', 'currency', 'areaUnit', 'availabilityAsOf', 'priceDefinition'];
+const projectFields = ['id', 'name', 'city', 'locale', 'areaUnit', 'availabilityAsOf'];
 const output = { schemaVersion: source.schemaVersion, project: Object.fromEntries(projectFields.filter(key => source.project?.[key] !== undefined).map(key => [key, source.project[key]])), apartments, roomLayouts };
 const serialized = JSON.stringify(output) + '\n';
 assert(!/"(?:sources|provenance|validation|dataIssues|roomList|markers|originalFileName)"\s*:/.test(serialized), 'Private source or unused room metadata leaked into the orbit data.');
+assert(!/"(?:price|priceIncludesVat|priceDefinition|currency)"\s*:/.test(serialized), 'Pricing fields leaked into the public orbit data.');
 await mkdir(new URL('../data/', import.meta.url), { recursive: true });
 await writeFile(destination, serialized, 'utf8');
 const statuses = Object.fromEntries([...knownStatuses].map(status => [status, apartments.filter(apartment => apartment.status === status).length]));

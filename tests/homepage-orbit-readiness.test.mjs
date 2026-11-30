@@ -9,7 +9,7 @@ const source = await readFile(new URL('../src/framer/homepage-draft-3/HERO_video
 const engine = source.slice(source.indexOf('const orbitClamp ='), source.indexOf('interface OrbitMaskRect'));
 const script = new Script(compileTS(engine, 'orbit-engine.ts') + '\ncreateOrbitPlayer');
 
-function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas = false } = {}) {
+function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas = false, desktopPointer = false } = {}) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const root = new EventTarget(), attributes = new Set(), contextOptions = [];
     const poster = Object.assign(new EventTarget(), {
@@ -20,7 +20,7 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         dataset: {}, clientWidth: 720, clientHeight: 380,
         querySelector: selector => selector === '[data-orbit-dom-scene]' ? scene : poster,
         setAttribute: key => attributes.add(key), removeAttribute: key => attributes.delete(key),
-        getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 380 }),
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 720, bottom: 380, width: 720, height: 380 }),
     });
     const canvas = () => Object.assign(new EventTarget(), {
         style: {}, dataset: {}, hasAttribute: () => false, setAttribute() {}, removeAttribute() {}, remove() {},
@@ -34,7 +34,7 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         },
     });
     const win = Object.assign(new EventTarget(), { devicePixelRatio: 1 });
-    const doc = Object.assign(new EventTarget(), { createElement: canvas, hidden: false });
+    const doc = Object.assign(new EventTarget(), { createElement: canvas, elementsFromPoint: () => [], hidden: false });
     const callbacks = new Map(), held = [], lateClosed = [], fetches = [];
     let time = 0, id = 0, triedBitmaps = 0, htmlDecodes = 0;
     const release = () => {
@@ -44,7 +44,7 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         for (const resolve of held.splice(0)) resolve();
     };
     const createPlayer = script.runInNewContext({
-        window: win, document: doc, AbortController, Event, setTimeout, clearTimeout,
+        window: win, document: doc, AbortController, Event, Element: EventTarget, setTimeout, clearTimeout,
         performance: { now: () => time },
         requestAnimationFrame: cb => { callbacks.set(++id, cb); return id; },
         cancelAnimationFrame: key => callbacks.delete(key),
@@ -67,11 +67,21 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
     });
     const surface = canvas();
     const player = createPlayer({ root, canvas: surface, urls: Array.from({ length: 120 }, (_, i) => String(i)),
-        bufferCheckpoints: 1, decodeWidth: 960, inspectionWidth: 960, snapDuration: 1.2 });
+        bufferCheckpoints: 1, decodeWidth: 960, inspectionWidth: 960, snapDuration: 1.2,
+        continuousWheelBounds: desktopPointer ? root.getBoundingClientRect : undefined });
     t.after(() => { release(); player.destroy(); });
     return {
         player, release, fetches, lateClosed, surface, root, attributes, poster, scene, contextOptions,
         get triedBitmaps() { return triedBitmaps; }, get htmlDecodes() { return htmlDecodes; },
+        pointer(type, clientX) {
+            const event = Object.assign(new Event(type, { cancelable: true }), {
+                pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 160,
+                buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
+            });
+            Object.defineProperty(event, 'target', { value: root });
+            win.dispatchEvent(event);
+            return event;
+        },
         async tick(ms) {
             time += ms;
             t.mock.timers.tick(ms);
@@ -82,6 +92,56 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         },
     };
 }
+
+for (const [label, start, delta, destination] of [
+    ['left', 30, -48, 45],
+    ['right', 30, 48, 15],
+    ['left around the seam', 105, -48, 0],
+    ['right around the seam', 0, 48, 105],
+]) {
+    test(`a short desktop drag ${label} settles to the next checkpoint in its direction`, async t => {
+        const f = fixture(t, { desktopPointer: true });
+        await f.player.activate(start);
+        await setImmediate();
+        f.pointer('pointerdown', 360);
+        await f.tick(30);
+        f.pointer('pointermove', 360 + delta / 2);
+        await f.tick(30);
+        f.pointer('pointermove', 360 + delta);
+        await f.tick(30);
+        const dragDistance = f.player.snapshot().position - start;
+        assert.equal(Math.sign(dragDistance), -Math.sign(delta));
+        assert.ok(Math.abs(dragDistance) < 7.5, 'The drag does not reach halfway to the neighboring checkpoint');
+
+        f.pointer('pointerup', 360 + delta);
+        await setImmediate();
+        await f.tick(1200);
+        assert.equal(f.player.snapshot().state, 'checkpoint');
+        assert.equal(f.player.snapshot().frame, destination);
+    });
+}
+
+test('desktop movement below 8 px preserves the click and 8 px suppresses it as a drag', async t => {
+    const f = fixture(t, { desktopPointer: true });
+    await f.player.activate(0);
+    await setImmediate();
+
+    f.pointer('pointerdown', 360);
+    await f.tick(30);
+    assert.equal(f.pointer('pointermove', 353).defaultPrevented, false);
+    f.pointer('pointerup', 353);
+    assert.equal(f.pointer('click', 353).defaultPrevented, false);
+    assert.equal(f.player.snapshot().frame, 0);
+
+    f.pointer('pointerdown', 360);
+    await f.tick(30);
+    assert.equal(f.pointer('pointermove', 352).defaultPrevented, true);
+    f.pointer('pointerup', 352);
+    assert.equal(f.pointer('click', 352).defaultPrevented, true);
+    await setImmediate();
+    await f.tick(1200);
+    assert.equal(f.player.snapshot().frame, 15);
+});
 
 test('a failed graphics probe displays the decoded image at the current camera even after canvas loss', async t => {
     const f = fixture(t, {unreadableCanvas: true});

@@ -115,10 +115,6 @@ async function createAdmiralApartmentPdf(snapshot,options) {
       bg.fillStyle=shade;bg.fill();bg.shadowColor='transparent';
       bg.strokeStyle=rim;bg.lineWidth=.8;bg.stroke();bg.restore();
     }
-    const priceShade=bg.createLinearGradient(rx,526,rx+rw,570);
-    priceShade.addColorStop(0,css(mix(colors.bottom,[1,1,1],.85)));
-    priceShade.addColorStop(1,css(mix(colors.bottom,[1,1,1],.73)));
-    paintBand(526,44,priceShade,css(mix(colors.bottom,[1,1,1],.63)));
     // Reproduce the navbar's 145-degree inquiry gradient inside this wide PDF pill.
     const angle=145*Math.PI/180,dx=Math.sin(angle),dy=-Math.cos(angle);
     const half=(rw*dx+actionHeight*dy)/2,cx=rx+rw/2,cy=actionTop+actionHeight/2;
@@ -216,7 +212,7 @@ async function createAdmiralApartmentPdf(snapshot,options) {
     const headingWidth=text(heading,rx,227,18,regular);
     if(snapshot.layoutLabel)text(snapshot.layoutLabel,rx+headingWidth+9,236,fit(snapshot.layoutLabel,rw-headingWidth-9,8),regular,muted);
     // Use the online card's room ordering and its verified marker-number mapping.
-    const rows=snapshot.roomRows,roomTop=259,roomBottom=508,nameWidth=rw-101;
+    const rows=snapshot.roomRows,roomTop=259,roomBottom=568,nameWidth=rw-101;
     const wrapped=rows.map(row=>wrap(row.name,nameWidth,10,regular));
     const totalLines=wrapped.reduce((sum,names)=>sum+Math.max(1,names.length),0);
     const rowHeight=Math.min(22,(roomBottom-roomTop)/Math.max(1,totalLines));
@@ -235,13 +231,12 @@ async function createAdmiralApartmentPdf(snapshot,options) {
       right(row.area,rx+rw-3,y,roomSize,regular,ink);
       y+=rowHeight*Math.max(1,names.length);line(rx,y-3,rw,.25);
     }
-    valueWithUnit(snapshot.price,snapshot.priceUnit,rx+rw/2,529,rw-30,31,regular,ink);
     centered(snapshot.actionLabel,rx+rw/2,actionTop+14,15,semibold,lib.rgb(1,1,1));
     const actionLink=pdf.context.register(pdf.context.obj({Type:'Annot',Subtype:'Link',Rect:[rx,H-actionTop-actionHeight,rx+rw,H-actionTop],Border:[0,0,0],A:{Type:'Action',S:'URI',URI:lib.PDFString.of(snapshot.actionUrl)}}));
     page.node.addAnnot(actionLink);
     page.drawCircle({x:rx+8,y:H-653,size:2.6,color:rgb(colors.status)});text(snapshot.status,rx+18,644,13,regular,rgb(colors.status));
     right('admiralpark.hu',rx+rw,645,10,semibold,blue);
-    centered('Az alaprajz illusztráció. Bútorozatlan átadás. Bruttó vételár.',frame.x+frame.width/2,663,7,regular,muted);
+    centered('Az alaprajz illusztráció. Bútorozatlan átadás.',frame.x+frame.width/2,663,7,regular,muted);
     right('Letöltve: '+new Intl.DateTimeFormat('hu-HU').format(snapshot.date),rx+rw,677,7,regular,muted);
     const online=pdf.context.register(pdf.context.obj({Type:'Annot',Subtype:'Link',Rect:[rx,H-664,rx+rw,H-643],Border:[0,0,0],A:{Type:'Action',S:'URI',URI:lib.PDFString.of(snapshot.pageUrl)}}));page.node.addAnnot(online);
     check();const output=await pdf.save({useObjectStreams:true});check();

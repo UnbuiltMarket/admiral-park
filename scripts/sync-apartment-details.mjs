@@ -13,9 +13,9 @@ const plain = value => value !== null && typeof value === 'object' && !Array.isA
 const hasNumber = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const statuses = new Set(['available', 'under_negotiation', 'reserved', 'sold', 'unknown']);
-const numericFields = ['floor', 'rooms', 'bedrooms', 'areaInterior', 'areaTerrace', 'areaGarden', 'price'];
-const apartmentFields = ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'price', 'currency', 'priceIncludesVat', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note'];
-const projectFields = ['id', 'name', 'city', 'locale', 'currency', 'areaUnit', 'availabilityAsOf', 'priceDefinition'];
+const numericFields = ['floor', 'rooms', 'bedrooms', 'areaInterior', 'areaTerrace', 'areaGarden'];
+const apartmentFields = ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note'];
+const projectFields = ['id', 'name', 'city', 'locale', 'areaUnit', 'availabilityAsOf'];
 
 function publicAsset(value, label) {
     assert(text(value), `Missing ${label} asset path.`);
@@ -73,9 +73,6 @@ export function createApartmentDetailDataset(source) {
         assert(statuses.has(apartment.status), `Invalid status for ${apartment.id}.`);
         for (const key of numericFields) assert(apartment[key] === null || hasNumber(apartment[key]), `Invalid ${key} for ${apartment.id}.`);
         assert(apartment.floor === null || (Number.isSafeInteger(apartment.floor) && apartment.floor <= 3), `Invalid floor for ${apartment.id}.`);
-        assert(apartment.price === null || Number.isSafeInteger(apartment.price), `Invalid gross price for ${apartment.id}.`);
-        assert(apartment.currency === 'HUF', `Invalid currency for ${apartment.id}.`);
-        assert(apartment.priceIncludesVat === null || typeof apartment.priceIncludesVat === 'boolean', `Invalid VAT field for ${apartment.id}.`);
         assert(roomLayouts[apartment.apartmentType], `Missing confirmed plan geometry for ${apartment.id}.`);
         const output = Object.fromEntries(apartmentFields.map(key => [key, apartment[key] ?? null]));
         output.maskColor = getApartmentMaskColor(apartment.id);
@@ -114,7 +111,9 @@ export function createApartmentDetailDataset(source) {
         project: Object.fromEntries(projectFields.filter(key => source.project?.[key] !== undefined).map(key => [key, source.project[key]])),
         apartments, roomLayouts,
     };
-    assert(!/"(?:sources|source|provenance|validation|dataIssues|originalFileName|sourceApartmentCode|sourceAsOf|roomLayoutSources)"\s*:/.test(JSON.stringify(output)), 'Internal source metadata leaked into the apartment detail data.');
+    const serialized = JSON.stringify(output);
+    assert(!/"(?:sources|source|provenance|validation|dataIssues|originalFileName|sourceApartmentCode|sourceAsOf|roomLayoutSources)"\s*:/.test(serialized), 'Internal source metadata leaked into the apartment detail data.');
+    assert(!/"(?:price|priceIncludesVat|priceDefinition|currency)"\s*:/.test(serialized), 'Pricing fields leaked into the public apartment detail data.');
     return output;
 }
 

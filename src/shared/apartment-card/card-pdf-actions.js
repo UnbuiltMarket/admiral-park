@@ -66,7 +66,7 @@ async function downloadDatasheet(id,trigger) {
     viewBox:floor||!validView?{x:0,y:0,width:1,height:1}:{x:view.x,y:view.y,width:view.width,height:view.height},
     markers:floor?[]:markers.map(marker=>({number:marker.number,x:marker.x,y:marker.y})),
     roomRows,layoutLabel:typeof a.layoutLabel==='string'?a.layoutLabel.replace(/hálószoba/giu,'szoba'):hasNumber(a.rooms)?`${number.format(a.rooms)} szoba`:'',
-    price:hasNumber(a.price)?priceNumber.format(a.price):apartmentPrice(a),priceUnit:hasNumber(a.price)?'Ft':'',status:statusText(a),pageUrl,actionUrl:actionUrl.href,actionIsInquiry:!!inquiryUrl,actionLabel:inquiryUrl?'Érdeklődöm':'Lakás megtekintése',
+    status:statusText(a),pageUrl,actionUrl:actionUrl.href,actionIsInquiry:!!inquiryUrl,actionLabel:inquiryUrl?'Érdeklődöm':'Lakás megtekintése',
     fontRegular:assetUrl('assets/fonts/montserrat/montserrat-pdf-regular.ttf'),fontSemibold:assetUrl('assets/fonts/montserrat/montserrat-pdf-semibold.ttf'),
     logoUrl:assetUrl('assets/brand/admiral-park-full-logo-no-location.svg'),monogramUrl:assetUrl('assets/brand/ap-monogram.png'),
   };

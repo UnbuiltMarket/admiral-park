@@ -33,6 +33,32 @@ const LIST_FILTER_STYLES = `
 .filter-layout .primary-filters {
   grid-template-columns: minmax(0,1.15fr) minmax(0,1.2fr) repeat(2,minmax(0,1fr));
 }
+@container apartment-list (min-width: 601px) {
+  .filter-layout .range-filters {
+    width: clamp(324px, 41cqw, 660px);
+    justify-self: center;
+  }
+  .filter-layout .range-field legend { flex-wrap: wrap; row-gap: 0; }
+}
+@container apartment-list (width > 1000px) {
+  .filter-layout > .filters { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+}
+@container apartment-list (min-width: 761px) {
+  .unit-status.status-available, #status:has(option[value="available"]:checked), #status option[value="available"] {
+    color: color-mix(in srgb, var(--available) 70%, black);
+  }
+  .unit-status:is(.status-under_negotiation, .status-reserved),
+  #status:has(option[value="under_negotiation"]:checked), #status option[value="under_negotiation"] {
+    color: color-mix(in srgb, var(--negotiating) 57%, black);
+  }
+  .unit-status.status-sold, #status:has(option[value="sold"]:checked), #status option[value="sold"] {
+    color: color-mix(in srgb, var(--sold) 76%, black);
+  }
+  .unit-status { font-weight: 600; }
+  .unit-status::before { width: 7px; height: 7px; }
+  .unit-status.status-available::before { background: var(--available); }
+  .unit-status.status-sold::before { background: var(--sold); }
+}
 .building-filter-label {
   display: block; margin-bottom: 3px;
   color: var(--muted); font-size: 14px; font-weight: 500; line-height: 1.4;
@@ -1322,7 +1348,7 @@ const DEFAULT_DETAIL_COLORS = {
 const DEFAULT_COLORS = {
     background: "#fcfcfa", text: "#242a27", muted: "#666d67", accent: "#a38c69",
     borders: "#e3e4de", surface: "#f4f3ef", filterHeader: "#225d82", button: "#242a27", buttonText: "#ffffff",
-    available: "#4f7959", negotiating: "#b28a2f", sold: "#b4564f",
+    available: "#46a66a", negotiating: "#e2b849", sold: "#da5961",
     frostedTint: "#7395a0", frostedText: "#183b43",
 }
 type ListProps = {

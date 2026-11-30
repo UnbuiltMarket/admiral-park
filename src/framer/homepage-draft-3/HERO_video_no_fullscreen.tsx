@@ -3587,6 +3587,7 @@ interface OrbitFilterBarProps {
     areaBounds?: OrbitAreaBounds | null
     bedroomBounds?: OrbitRangeBounds | null
     hidePrice?: boolean
+    mobile?: boolean
     matchCount: number
     total: number
     onChange: (filters: OrbitApartmentFilters) => void
@@ -3683,7 +3684,6 @@ const orbitLiquidGlassStyles = `
 [data-orbit-glass-tone][data-orbit-fullscreen-details] dt { opacity: 1; color: rgba(255,255,255,.94); }
 [data-orbit-glass-tone][data-orbit-fullscreen-details] .orbit-fullscreen-right { position: relative; z-index: 6; }
 [data-orbit-glass-tone][data-orbit-fullscreen-details] .orbit-fullscreen-conversion { margin-top: 3px; }
-[data-orbit-glass-tone][data-orbit-fullscreen-details] .orbit-fullscreen-price { padding-left: 10px; }
 [data-orbit-glass-tone][data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-identity { padding: 6px 10px; }
 [data-orbit-glass-tone][data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-stats { padding: 2px 8px; gap: 3px; }
 
@@ -3992,9 +3992,8 @@ function orbitRangePointerGeometry(
 }
 
 function OrbitInlineRange({
-    kind, bounds, filters, active, hu, onChange,
+    bounds, filters, active, hu, onChange,
 }: {
-    kind: "price" | "area"
     bounds: OrbitRangeBounds | null
     filters: OrbitApartmentFilters
     active: boolean
@@ -4003,7 +4002,7 @@ function OrbitInlineRange({
 }) {
     const root = React.useRef<HTMLDivElement>(null)
     const drag = React.useRef<{ id: number; side: "minimum" | "maximum"; offset: number } | null>(null)
-    const fields = orbitRangeFields[kind]
+    const fields = orbitRangeFields.area
     const minimum = bounds?.min ?? 0
     const maximum = bounds?.max ?? 0
     const step = bounds?.step ?? 1
@@ -4013,8 +4012,7 @@ function OrbitInlineRange({
     const latest = React.useRef({ enabled, minimum, maximum, step, low, high, filters, onChange, fields })
     latest.current = { enabled, minimum, maximum, step, low, high, filters, onChange, fields }
     const format = (value: number) => new Intl.NumberFormat(hu ? "hu-HU" : "en-GB", { maximumFractionDigits: 1 })
-        .format(kind === "price" ? value / 1000000 : value)
-    const unit = kind === "price" ? (hu ? "M Ft" : "M HUF") : "m²"
+        .format(value)
     const change = (side: "minimum" | "maximum", value: number) => {
         const current = latest.current
         if (!current.enabled || !Number.isFinite(value)) return
@@ -4087,11 +4085,11 @@ function OrbitInlineRange({
         }
     }, [])
     const percent = (value: number) => maximum > minimum ? 100 * (value - minimum) / (maximum - minimum) : 0
-    const label = kind === "area" ? (hu ? "Alapterület" : "Interior area") : (hu ? "Vételár" : "Purchase price")
+    const label = hu ? "Alapterület" : "Interior area"
     const id = React.useId()
     return (
-        <fieldset className="orbit-list-range" disabled={!enabled} data-orbit-inline-range={kind}>
-            <legend><span>{label}</span><output>{bounds ? `${format(low)} – ${format(high)} ${unit}` : "—"}</output></legend>
+        <fieldset className="orbit-list-range" disabled={!enabled} data-orbit-inline-range="area">
+            <legend><span>{label}</span><output>{bounds ? `${format(low)} – ${format(high)} m²` : "—"}</output></legend>
             <div ref={root} className="orbit-list-track" data-orbit-range-track="" data-min-at-max={String(low === maximum)}>
                 <span className="orbit-list-rail" aria-hidden="true">
                     <span style={{ left: `${percent(low)}%`, right: `${100 - percent(high)}%` }} />
@@ -4099,9 +4097,9 @@ function OrbitInlineRange({
                 {(["minimum", "maximum"] as const).map(side => (
                     <input key={side} id={`${id}-${side}`} type="range" min={minimum} max={maximum} step={step}
                         value={side === "minimum" ? low : high} data-orbit-range-side={side}
-                        aria-label={hu ? `${side === "minimum" ? "Minimum" : "Maximum"} ${kind === "area" ? "alapterület négyzetméterben" : "vételár forintban"}`
-                            : `${side === "minimum" ? "Minimum" : "Maximum"} ${kind === "area" ? "interior area" : "price"}`}
-                        aria-valuetext={`${format(side === "minimum" ? low : high)} ${unit}`}
+                        aria-label={hu ? `${side === "minimum" ? "Minimum" : "Maximum"} alapterület négyzetméterben`
+                            : `${side === "minimum" ? "Minimum" : "Maximum"} interior area`}
+                        aria-valuetext={`${format(side === "minimum" ? low : high)} m²`}
                         onChange={event => change(side, Number(event.currentTarget.value))} />
                 ))}
             </div>
@@ -4109,8 +4107,8 @@ function OrbitInlineRange({
     )
 }
 
-function OrbitListFilters({ active, visible = active, language, filters, bounds, areaBounds = null,
-    matchCount, total, onChange, apartments }: OrbitFilterBarProps & { apartments: readonly OrbitApartmentRecord[] }) {
+function OrbitListFilters({ active, visible = active, language, filters, areaBounds = null,
+    matchCount, total, onChange, apartments }: Omit<OrbitFilterBarProps, "bounds"> & { apartments: readonly OrbitApartmentRecord[] }) {
     const hu = language === "hu"
     const id = React.useId()
     const change = (patch: Partial<OrbitApartmentFilters>) => onChange({ ...filters, ...patch })
@@ -4125,7 +4123,7 @@ function OrbitListFilters({ active, visible = active, language, filters, bounds,
     const floors = [...new Set(apartments.map(a => a.floor).filter((floor): floor is number => floor !== null))].sort((a, b) => a - b)
     const bedrooms = [...new Set(apartments.map(a => a.bedrooms).filter((bedrooms): bedrooms is number => bedrooms !== null && Number.isFinite(bedrooms)))].sort((a, b) => a - b)
     const hasFilters = !!(filters.search || filters.building || filters.floor != null || filters.statuses.length ||
-        filters.priceMin != null || filters.priceMax != null || filters.areaMin != null || filters.areaMax != null || filters.bedroomsMin != null || filters.bedroomsMax != null)
+        filters.areaMin != null || filters.areaMax != null || filters.bedroomsMin != null || filters.bedroomsMax != null)
     const bedroomValue = filters.bedroomsMin != null && filters.bedroomsMin === filters.bedroomsMax ? String(filters.bedroomsMin) : ""
     const field = (key: string, label: string, control: React.ReactNode) => (
         <div className="orbit-list-field"><label htmlFor={`${id}-${key}`}>{label}</label>{control}</div>
@@ -4171,8 +4169,7 @@ function OrbitListFilters({ active, visible = active, language, filters, bounds,
                 </button>}
             </div>
             <div className="orbit-list-ranges">
-                <OrbitInlineRange kind="area" bounds={areaBounds} filters={filters} active={active} hu={hu} onChange={onChange} />
-                <OrbitInlineRange kind="price" bounds={bounds} filters={filters} active={active} hu={hu} onChange={onChange} />
+                <OrbitInlineRange bounds={areaBounds} filters={filters} active={active} hu={hu} onChange={onChange} />
             </div>
             <div className="orbit-list-availability" role="group" aria-label={hu ? "Elérhetőségi gyorsszűrők" : "Availability quick filters"}>
                 {statuses.map(status => <button key={status.id} type="button" data-orbit-filter-status={status.id}
@@ -4196,6 +4193,7 @@ function OrbitFilterBar({
     areaBounds = null,
     bedroomBounds = null,
     hidePrice = false,
+    mobile = false,
     matchCount,
     total,
     onChange,
@@ -4663,7 +4661,7 @@ function OrbitFilterBar({
             ref={root}
             data-orbit-filters=""
             data-orbit-filter-visible={String(visible)}
-            data-orbit-mobile-filter={hidePrice ? "" : undefined}
+            data-orbit-mobile-filter={mobile ? "" : undefined}
             data-orbit-glass-tone={presentation === "overlay" ? "overlay" : "paper"}
             data-orbit-ignore=""
             data-active={String(active)}
@@ -5161,12 +5159,6 @@ const orbitPhoneRefinementStyles = `/* A single quiet glass filter panel above a
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-metrics small,
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-metrics > div:first-child small { margin-left: 3px; font-size: 10px; }
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-actions { flex-shrink: 0; padding-top: 0; border-top: 0; }
-[data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price { width: 100%; padding: 12px 0; border-top: 1px solid rgba(56,77,83,.22); border-bottom: 1px solid rgba(56,77,83,.22); }
-[data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price-value { font-size: clamp(17px,5.2cqw,21px); line-height: 1.35; font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
-[data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price-value small { margin-left: 1px; font-size: .72em; }
-@container orbit-studio-mobile (max-width: 360px) {
-    [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price-value { font-size: clamp(13px,4.7cqw,16px); }
-}
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-actions .orbit-studio-bottom { align-items: stretch; gap: 12px; }
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-primary { width: 100%; min-height: 34px; padding: 7px 13px; gap: 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,.86); background: linear-gradient(155deg,rgba(255,255,255,.88),rgba(230,240,240,.62)); color: #294346; box-shadow: inset 0 1px 1px white,0 2px 7px rgba(30,55,64,.08); font-size: 11px; font-weight: 500; }
 [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-primary svg { width: 12px; height: 12px; }
@@ -5178,7 +5170,6 @@ const orbitPhoneRefinementStyles = `/* A single quiet glass filter panel above a
 [data-orbit-fullscreen-details][data-compact][data-orbit-glass-tone] [data-orbit-filters][data-presentation] [data-orbit-filter-status] { border-color: color-mix(in srgb,var(--filter-dot) 40%,rgba(50,72,82,.18)); background: linear-gradient(155deg,rgba(255,255,255,.30),transparent),color-mix(in srgb,var(--filter-dot) 17%,rgba(255,255,255,.46)); }
 [data-orbit-fullscreen-details][data-compact][data-orbit-glass-tone] [data-orbit-filters][data-presentation] [data-orbit-filter-status][aria-pressed="true"] { border-color: color-mix(in srgb,var(--filter-dot) 70%,#3f6266); background: linear-gradient(155deg,rgba(255,255,255,.28),transparent),color-mix(in srgb,var(--filter-dot) 38%,rgba(255,255,255,.54)); box-shadow: inset 0 0 0 .5px color-mix(in srgb,var(--filter-dot) 55%,#557074); }
 [data-orbit-fullscreen-details][data-compact][data-orbit-glass-tone] [data-orbit-filters][data-presentation] .orbit-filter-dot { width: 4px; height: 4px; }
-[data-orbit-fullscreen-details][data-compact][data-orbit-glass-tone] .orbit-fullscreen-price { font-size: 15px; }
 [data-orbit-fullscreen-details][data-compact][data-orbit-glass-tone] .orbit-fullscreen-detail { min-height: 34px; padding: 7px 12px; font-size: 10px; }
 
 @container orbit-studio-mobile (max-height: 570px) {
@@ -5191,7 +5182,6 @@ const orbitPhoneRefinementStyles = `/* A single quiet glass filter panel above a
     [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-metrics dd { font-size: 16px; }
     [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-metrics > div:first-child dd { font-size: 16px; }
     [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-actions .orbit-studio-bottom { gap: 8px; }
-    [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price { padding-block: 8px; }
     [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-primary { min-height: 32px; padding: 6px 11px; }
 }
 @container orbit-studio-mobile (max-height: 510px) and (max-aspect-ratio: 1/1) {
@@ -5315,10 +5305,6 @@ const orbitApartmentStudioStyles = `
 [data-orbit-studio] .orbit-studio-areas dd { margin: 0; font-size: clamp(24px,2.4vw,36px); font-weight: 700; line-height: 1; letter-spacing: -.045em; white-space: nowrap; }
 [data-orbit-studio] .orbit-studio-areas small { margin-left: 4px; color: var(--studio-muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
 [data-orbit-studio] .orbit-studio-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 20px; }
-[data-orbit-studio] .orbit-studio-price { min-width: 0; }
-[data-orbit-studio] .orbit-studio-label { margin: 0 0 6px; color: var(--studio-muted); font-size: 10px; line-height: 1.4; }
-[data-orbit-studio] .orbit-studio-price-value { margin: 0; font-size: clamp(24px,2.6vw,38px); font-weight: 400; letter-spacing: -.055em; line-height: 1.1; }
-[data-orbit-studio] .orbit-studio-price-value small { margin-left: 4px; font-size: 12px; font-weight: 400; letter-spacing: 0; }
 [data-orbit-studio] .orbit-studio-primary { display: inline-flex; align-items: center; justify-content: center; gap: 20px; min-height: 46px; padding: 10px 18px; border: 1px solid var(--studio-ink); border-radius: 0; color: var(--studio-ink); background: transparent; font-size: 12px; line-height: 1.3; text-decoration: none; white-space: nowrap; }
 [data-orbit-studio] .orbit-studio-primary:hover { background: rgba(36,40,36,.05); }
 [data-orbit-studio] .orbit-studio-text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--studio-line); border-radius: 0; color: var(--studio-muted); background: none; font-size: 10px; line-height: 1.4; text-decoration: none; }
@@ -5372,8 +5358,6 @@ const orbitApartmentStudioStyles = `
     [data-orbit-studio] .orbit-studio-plan-stage { height: 280px; flex: 0 0 280px; }
     [data-orbit-studio] .orbit-studio-mobile-actions { display: block; border-top: 1px solid var(--studio-line); padding-top: 14px; margin-top: 16px; }
     [data-orbit-studio] .orbit-studio-mobile-actions .orbit-studio-bottom { margin: 0; align-items: center; }
-    [data-orbit-studio] .orbit-studio-price-value { font-size: 26px; }
-    [data-orbit-studio] .orbit-studio-price-value small { font-size: 10px; }
     [data-orbit-studio] .orbit-studio-primary { min-height: 42px; gap: 12px; padding: 8px 12px; font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5440,10 +5424,6 @@ const orbitApartmentStudioStyles = `
 [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-metrics > div:first-child small { margin-left: 4px; font-size: 11px; }
 [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-actions { display: block; min-width: 0; margin: 0; padding-top: 6px; border-top: 1px solid var(--studio-line); }
 [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-actions .orbit-studio-bottom { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; margin: 0; gap: 7px; }
-[data-orbit-studio][data-mobile="true"] .orbit-studio-label { margin-bottom: 4px; font-size: 9px; line-height: 1.3; }
-[data-orbit-studio][data-mobile="true"] .orbit-studio-price-value { font-size: 18px; line-height: 1.1; font-weight: 500; letter-spacing: -.035em; }
-[data-orbit-studio][data-mobile="true"] .orbit-studio-price-value small { font-size: 11px; }
-[data-orbit-studio][data-mobile="true"] .orbit-studio-price-value.orbit-studio-price-empty { font-size: 12px; line-height: 1.4; font-weight: 400; letter-spacing: 0; }
 [data-orbit-studio][data-mobile="true"] .orbit-studio-primary { flex: 0 0 auto; min-height: 44px; padding: 10px 12px; gap: 8px; border: 1px solid #263b32; border-radius: 999px; color: #fff; background: #263b32; box-shadow: 0 3px 10px rgba(29,52,42,.1); font-size: 12px; font-weight: 500; transition: background .18s,box-shadow .18s; }
 [data-orbit-studio][data-mobile="true"] .orbit-studio-primary svg { width: 16px; height: 16px; flex-shrink: 0; }
 [data-orbit-studio][data-mobile="true"] .orbit-studio-primary:hover { background: #344e41; box-shadow: 0 4px 12px rgba(29,52,42,.16); }
@@ -5467,7 +5447,6 @@ const orbitApartmentStudioStyles = `
     [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-metrics dd { font-size: 12px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-actions { padding-top: 2px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-actions .orbit-studio-bottom { gap: 3px; }
-    [data-orbit-studio][data-mobile="true"] .orbit-studio-price-value { font-size: 16px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-primary { padding-inline: 9px; font-size: 11px; }
 }
 @container orbit-studio-mobile (max-height: 480px) and (min-aspect-ratio: 4/3) {
@@ -5484,7 +5463,6 @@ const orbitApartmentStudioStyles = `
     [data-orbit-studio][data-mobile="true"] .orbit-studio-id { font-size: 22px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-metrics { gap: 4px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-mobile-metrics > div:first-child dd { font-size: 19px; }
-    [data-orbit-studio][data-mobile="true"] .orbit-studio-price-value { font-size: 17px; }
     [data-orbit-studio][data-mobile="true"] .orbit-studio-primary { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5636,12 +5614,7 @@ const orbitBlueStudioStyles = `
 }
 [data-orbit-blue] [data-orbit-studio][data-mobile="true"] :is(.orbit-studio-mobile-metrics dd,.orbit-studio-status-text) { color: var(--orbit-on-panel); }
 [data-orbit-blue] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-summary { padding-block: 7px; }
-[data-orbit-blue] [data-orbit-studio][data-mobile="true"] .orbit-studio-price { container-type: inline-size; }
-[data-orbit-blue] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-price-value {
-    font-size: 15px;
-    font-size: clamp(11px,12.6cqi,21px);
-}
-[data-orbit-blue] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] :is(.orbit-studio-mobile-identity,.orbit-studio-price) { border-color: var(--orbit-panel-rule); }
+[data-orbit-blue] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] .orbit-studio-mobile-identity { border-color: var(--orbit-panel-rule); }
 [data-orbit-blue] [data-orbit-studio][data-mobile="true"][data-orbit-glass-tone="paper"] > [data-orbit-filters] [data-orbit-filter-row] { border-bottom-color: var(--orbit-panel-rule); }
 [data-orbit-blue] [data-orbit-studio][data-mobile="true"] [data-orbit-range-popover] {
     color: var(--orbit-accent); background: var(--orbit-paper); border-radius: 12px;
@@ -5729,30 +5702,123 @@ const orbitBlueStudioStyles = `
 [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas > div {
     flex: 1 0 max-content; min-width: max-content;
 }
-/* On short desktop windows the image can be much narrower than the screen. */
-@container orbit-apartment-strip (max-width: 660px) {
-    [data-orbit-detail-bar] .orbit-studio-heading { grid-area: 1 / 1; align-self: end; }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-id { font-size: 24px; }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-facts {
-        grid-area: 1 / 2 / 3 / 4; padding-inline-start: clamp(8px,2cqw,14px);
+/* On short desktops, keep the facts in a full-width row under the camera and plan. */
+@media (max-height: 690px) {
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] {
+        grid-area: 2 / 1 / 3 / -1;
+        border-inline-end: 0;
+        border-radius: 0 0 var(--housing-radius) var(--housing-radius);
+        padding-block: 6px;
     }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-apartment-footer {
-        grid-area: 2 / 1; align-self: start; border: 0; padding: 0;
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-plan-bar] {
+        grid-area: 1 / 2;
+        border-radius: 0;
     }
-    [data-orbit-detail-bar] .orbit-studio-price > .orbit-studio-label { display: inline; margin-right: 5px; }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-price-value { display: inline; font-size: 17px; }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas dd { font-size: clamp(14px,3cqw,18px); }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas > div { padding-inline: clamp(4px,1cqw,8px); }
 }
-@container orbit-apartment-strip (max-width: 520px) {
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas {
-        display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); row-gap: 5px;
+
+@container orbit-apartment-strip (max-width: 800px) {
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-heading {
+        grid-area: 1 / 1;
+        align-self: center;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
     }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas > div:nth-child(odd) {
-        padding-inline-start: 0; border-inline-start: 0;
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-id {
+        font-size: 24px;
     }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas dt { margin-bottom: 1px; }
-    [data-orbit-studio][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas dd { line-height: 1.1; }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-facts {
+        grid-area: 1 / 2;
+        padding-inline: clamp(7px, 1.5cqw, 12px) 0;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(max-content, 1fr));
+        gap: 3px 5px;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas > div {
+        padding-inline: 6px;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas > div:nth-child(odd) {
+        padding-inline-start: 0;
+        border-inline-start: 0;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas dt {
+        margin-bottom: 1px;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-areas dd {
+        font-size: clamp(15px, 2.6cqw, 18px);
+        line-height: 1;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] .orbit-studio-apartment-footer {
+        grid-area: 1 / 3;
+        align-self: center;
+        border-inline-start: 1px solid var(--workspace-rule);
+        padding: 0 0 0 8px;
+    }
+
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-detail-bar] [data-orbit-inquiry] {
+        min-height: 34px;
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+}
+
+/* The filter bar follows the width available beside and above the Orbit image. */
+[data-orbit-studio][data-layout="workspace"] [data-orbit-studio-filters] {
+    container: orbit-filter-toolbar / inline-size;
+}
+
+@container orbit-filter-toolbar (max-width: 880px) {
+    [data-orbit-blue] [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-list-filters] {
+        grid-template-columns: minmax(0, 1fr) max-content;
+        grid-template-rows: repeat(3, max-content);
+        gap: 4px 12px;
+        padding: 5px clamp(8px, 1.5cqw, 16px);
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-primary {
+        box-sizing: border-box;
+        grid-template-columns: minmax(0, .64fr) repeat(2, minmax(0, 1.22fr)) minmax(0, .67fr) minmax(0, 1.25fr);
+        padding-block: 3px;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-field {
+        padding-inline: clamp(3px, .8cqw, 8px);
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-field label {
+        font-size: 11px;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-field :is(input, select) {
+        height: 24px;
+        font-size: 12px;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-field select {
+        padding-inline-end: 13px;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-ranges {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-feedback {
+        grid-column: 1;
+        grid-row: 3;
+    }
+    [data-orbit-studio][data-layout="workspace"] [data-orbit-list-filters] .orbit-list-availability {
+        grid-column: 2;
+        grid-row: 3;
+    }
+    [data-orbit-studio][data-mobile="false"][data-layout="workspace"] [data-orbit-list-filters] [data-orbit-filter-status] {
+        min-height: 34px;
+        padding-block: 5px;
+    }
 }
 [data-orbit-studio][data-layout="workspace"] [data-orbit-plan-bar] {
     grid-area: 1 / 2 / 3 / 3; border: 0;
@@ -5917,7 +5983,7 @@ const orbitWorkspaceStyles = `
     padding: 4px 0; border: 0; border-radius: 0; background: none; color: #f8fbff;
     font-size: 11px; line-height: 1.3; box-shadow: none;
 }
-[data-orbit-list-filters] .orbit-list-ranges { grid-column: 2; grid-row: 2; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(12px,1.5vw,22px); min-width: 0; }
+[data-orbit-list-filters] .orbit-list-ranges { grid-column: 2; grid-row: 2; width: min(100%,460px); justify-self: center; min-width: 0; }
 [data-orbit-list-filters] .orbit-list-range { min-width: 0; width: 100%; border: 0; margin: 0; padding: 0; }
 [data-orbit-list-filters] .orbit-list-range legend { display: flex; justify-content: space-between; gap: 6px; width: 100%; font-size: 12px; font-weight: 550; line-height: 1.4; color: #f8fbff; }
 [data-orbit-list-filters] .orbit-list-range output { white-space: nowrap; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -6059,14 +6125,6 @@ const orbitWorkspaceStyles = `
 [data-orbit-studio][data-layout="workspace"] .orbit-studio-bottom {
     display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0;
 }
-[data-orbit-studio][data-layout="workspace"] .orbit-studio-label { margin: 0 0 2px; font-size: 9px; color: var(--workspace-muted); }
-[data-orbit-studio][data-layout="workspace"] .orbit-studio-price-value {
-    font-size: clamp(19px,1.85vw,26px); font-weight: 600; line-height: 1.1; min-height: 0;
-    color: var(--workspace-ink); white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-[data-orbit-studio][data-layout="workspace"] .orbit-studio-price-empty { font-size: 14px; }
-[data-orbit-studio][data-layout="workspace"] .orbit-studio-price { flex: 0 0 auto; }
-[data-orbit-studio][data-layout="workspace"] .orbit-studio-price-value small { margin-left: 2px; font-size: 10px; }
 [data-orbit-studio][data-layout="workspace"] .orbit-studio-primary {
     min-height: 38px; width: auto; flex: 0 0 auto; min-width: 0; padding: 7px 12px; gap: 8px;
     border: 1px solid rgba(64,99,111,.26); border-radius: 999px;
@@ -6088,7 +6146,6 @@ const orbitWorkspaceStyles = `
 @media (max-width: 1030px) {
     [data-orbit-studio][data-mobile="false"][data-layout="workspace"] { --workspace-edge: 16px; --workspace-gap: 12px; --workspace-rail: clamp(235px,28vw,286px); }
     [data-orbit-studio][data-layout="workspace"] .orbit-studio-areas > div { padding-inline: 5px; }
-    [data-orbit-studio][data-layout="workspace"] .orbit-studio-price-value { font-size: 17px; }
     [data-orbit-studio][data-layout="workspace"] .orbit-studio-primary { font-size: 10px; padding-inline: 8px; min-height: 34px; }
 }
 @media (max-height: 690px) {
@@ -6195,8 +6252,8 @@ const orbitWorkspaceStyles = `
     }
     [data-orbit-studio][data-layout="workspace"] .orbit-studio-id { font-size: clamp(37px,1.75vw,63px); }
     [data-orbit-studio][data-layout="workspace"] .orbit-studio-status { font-size: clamp(10px,.43vw,15px); }
-    [data-orbit-studio][data-layout="workspace"] :is(.orbit-studio-areas dt,.orbit-studio-label) { font-size: clamp(10px,.42vw,15px); }
-    [data-orbit-studio][data-layout="workspace"] :is(.orbit-studio-areas dd,.orbit-studio-price-value) { font-size: clamp(23px,1vw,36px); }
+    [data-orbit-studio][data-layout="workspace"] .orbit-studio-areas dt { font-size: clamp(10px,.42vw,15px); }
+    [data-orbit-studio][data-layout="workspace"] .orbit-studio-areas dd { font-size: clamp(23px,1vw,36px); }
     [data-orbit-studio][data-layout="workspace"] .orbit-studio-primary {
         min-height: clamp(39px,1.48vw,56px); padding-inline: clamp(13px,.82vw,26px);
         font-size: clamp(11px,.47vw,17px);
@@ -6339,7 +6396,6 @@ function OrbitApartmentStudio(
               floorplan: "Alaprajz",
               preview: "Előnézet",
               select: "Előnézeti lakás",
-              gross: "Bruttó vételár",
               details: "Lakás részletei",
               inquire: "Érdeklődöm",
           }
@@ -6350,7 +6406,6 @@ function OrbitApartmentStudio(
               floorplan: "Floor plan",
               preview: "Preview",
               select: "Preview apartment",
-              gross: "Gross purchase price",
               details: "Apartment details",
               inquire: "Enquire",
           }
@@ -6473,33 +6528,6 @@ function OrbitApartmentStudio(
     ) : null
     const conversion = () => (
         <div className="orbit-studio-bottom">
-            {!mobile && (
-                <div className="orbit-studio-price">
-                    <p className="orbit-studio-label">
-                        {apartment?.priceIncludesVat === false
-                            ? hu
-                                ? "Nettó vételár"
-                                : "Net purchase price"
-                            : labels.gross}
-                    </p>
-                    <p
-                        className={`orbit-studio-price-value${!positive(apartment?.price) ? " orbit-studio-price-empty" : ""}`}
-                        data-orbit-apartment-price=""
-                        data-orbit-field="price"
-                    >
-                        {positive(apartment?.price) ? (
-                            <>
-                                {number.format(apartment!.price!)}{" "}
-                                <small>{apartment!.currency === "HUF" || !apartment!.currency ? "Ft" : apartment!.currency}</small>
-                            </>
-                        ) : availability === "sold" ? (
-                            hu ? "Nincs megadva" : "Not provided"
-                        ) : (
-                            hu ? "Ár kérésre" : "Price on request"
-                        )}
-                    </p>
-                </div>
-            )}
             {inquiryLink && (
                 <a
                     className="orbit-studio-primary admiral-frosted-button"
@@ -6663,9 +6691,7 @@ function OrbitApartmentStudio(
                                 visible={active || arriving}
                                 language={language}
                                 filters={filters}
-                                bounds={filterBounds}
                                 areaBounds={filterAreaBounds}
-                                bedroomBounds={filterBedroomBounds}
                                 matchCount={filterCount}
                                 total={dataset?.apartments.length || 0}
                                 onChange={onFiltersChange}
@@ -6679,6 +6705,7 @@ function OrbitApartmentStudio(
                         visible={active || arriving}
                         language={language}
                         hidePrice
+                        mobile
                         filters={filters}
                         bounds={filterBounds}
                         areaBounds={filterAreaBounds}
@@ -7497,7 +7524,7 @@ function useOrbitFullscreen(
 
 interface OrbitFullscreenDetailsProps {
     favorites: OrbitFavoriteActions
-    hidePrice?: boolean
+    mobile?: boolean
     groupControls?: React.ReactNode
     apartment: OrbitApartmentRecord | null
     dataset?: OrbitApartmentDataset | null
@@ -7561,8 +7588,6 @@ const orbitFullscreenStyles = `${orbitDataDividerStyles}
 [data-orbit-fullscreen-details] .orbit-fullscreen-filters [data-orbit-filter-ranges] { margin-top:0; position:relative; top:3px; }
 
 [data-orbit-fullscreen-details] .orbit-fullscreen-conversion { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; }
-[data-orbit-fullscreen-details] .orbit-fullscreen-price { margin:0; font-size:17px; font-weight:500; line-height:1.15; letter-spacing:-.035em; white-space:nowrap; }
-[data-orbit-fullscreen-details] .orbit-fullscreen-price small { margin-left:3px; font-size:11px; font-weight:400; }
 [data-orbit-fullscreen-details] .orbit-fullscreen-detail { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:44px; padding:10px 16px; border:1px solid rgba(255,255,255,.85); border-radius:999px; background:#fff; color:#242824; box-shadow:0 2px 8px rgba(0,0,0,.08); font-size:11px; font-weight:600; white-space:nowrap; pointer-events:auto; transition:background .18s,box-shadow .18s; }
 [data-orbit-fullscreen-details] .orbit-fullscreen-detail svg { width:15px; height:15px; flex:none; }
 [data-orbit-fullscreen-details] .orbit-fullscreen-detail:active:not(:disabled),[data-orbit-fullscreen-details] .orbit-fullscreen-close:active { background:#e9ede5; box-shadow:none; }
@@ -7574,7 +7599,6 @@ const orbitFullscreenStyles = `${orbitDataDividerStyles}
 [data-orbit-fullscreen-details][data-compact="true"] dd { font-size:14px; }
 [data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-right { gap:7px; }
 [data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-id { font-size:21px; }
-[data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-price { font-size:16px; }
 [data-orbit-fullscreen-details][data-compact="true"] .orbit-fullscreen-detail { padding:9px 12px; }
 @media (prefers-reduced-motion:reduce) { [data-orbit-fullscreen-details] .orbit-fullscreen-detail,[data-orbit-fullscreen-details] .orbit-fullscreen-bar,[data-orbit-fullscreen-details] [data-orbitdata-transition] { transition:none; } }
 `
@@ -7595,7 +7619,7 @@ function OrbitFullscreenDetails({
     count,
     emptyMessage,
     favorites,
-    hidePrice = false,
+    mobile = false,
     groupControls,
     filters,
     filterBounds,
@@ -7712,7 +7736,7 @@ function OrbitFullscreenDetails({
         <div
             ref={rootRef}
             data-orbit-fullscreen-details=""
-            data-mobile={hidePrice ? "true" : undefined}
+            data-mobile={mobile ? "true" : undefined}
             data-orbit-glass-tone="overlay"
             data-compact={compact ? "true" : "false"}
             data-apartment-id={currentApartment?.id || ""}
@@ -7893,7 +7917,8 @@ function OrbitFullscreenDetails({
                             total={total}
                             onChange={onFiltersChange}
                             presentation="overlay"
-                            hidePrice={hidePrice}
+                            hidePrice
+                            mobile={mobile}
                         />
                     </div>
                     {apartment && (
@@ -7903,22 +7928,6 @@ function OrbitFullscreenDetails({
                             data-orbit-glass-pod="conversion"
                                 {...recordFade}
                             >
-                                {!hidePrice && (
-                                    <p className="orbit-fullscreen-price" data-orbit-fullscreen-field="price">
-                                        {known(apartment.price) ? (
-                                            apartment.currency === "HUF" ? (
-                                                <>
-                                                    {number.format(apartment.price!)}
-                                                    <small>Ft</small>
-                                                </>
-                                            ) : (
-                                                number.format(apartment.price!) + " " + apartment.currency
-                                            )
-                                        ) : (
-                                            hu ? "Ár kérésre" : "Price on request"
-                                        )}
-                                    </p>
-                                )}
                                 <button
                                     type="button"
                                     className="orbit-fullscreen-detail"
@@ -7943,7 +7952,7 @@ function OrbitFullscreenDetails({
                                         <path d="M5 12h14m-6-6 6 6-6 6" />
                                     </svg>
                                 </button>
-                                {hidePrice && inquiryLink && (
+                                {inquiryLink && (
                                     <a
                                         className="orbit-fullscreen-detail admiral-frosted-button"
                                         data-appearance="blue"
@@ -8317,10 +8326,7 @@ export default function AdmiralHomepageStudio(
         if (!dataset || !orbitGroup) return dataset
         return { ...dataset, apartments: dataset.apartments.filter(apartment => orbitGroup.ids.includes(apartment.id)) }
     }, [apartmentData.dataset, orbitGroup])
-    const filterBounds = React.useMemo(
-        () => mobilePresentation ? null : getOrbitPriceBounds(apartmentData.dataset?.apartments || []),
-        [apartmentData.dataset, mobilePresentation]
-    )
+    const filterBounds = null
     const filterAreaBounds = React.useMemo(
         () => getOrbitAreaBounds(apartmentData.dataset?.apartments || []),
         [apartmentData.dataset]
@@ -9049,7 +9055,7 @@ export default function AdmiralHomepageStudio(
         ancestors.forEach((element) =>
             mutations.observe(element, {
                 attributes: true,
-                attributeFilter: ["style", "class", "hidden"],
+                attributeFilter: ["style", "class", "hidden", "data-admiral-guest-locked"],
             })
         )
         const end = (event: Event) => {
@@ -9071,6 +9077,23 @@ export default function AdmiralHomepageStudio(
             if (frame !== null) cancelAnimationFrame(frame)
         }
     }, [staticRenderer])
+
+    React.useEffect(() => {
+        const root = rootRef.current
+        if (!root || staticRenderer || !hostRendered || hostActive) return
+        // The offscreen player is suspended. Framer breakpoint copies can share
+        // the #orbit anchor, so reveal the rendered copy to resume its player.
+        const revealOrbit = (event: MouseEvent) => {
+            const destination = homepageJourneyLink(event)
+            if (destination?.hash.toLowerCase() !== homepageOrbitHash || !root.getClientRects().length) return
+            event.preventDefault()
+            if (destination.href !== window.location.href)
+                history.pushState(history.state, "", destination)
+            root.scrollIntoView({ block: "start", behavior: "instant" })
+        }
+        window.addEventListener("click", revealOrbit, true)
+        return () => window.removeEventListener("click", revealOrbit, true)
+    }, [staticRenderer, hostRendered, hostActive])
 
     React.useEffect(() => {
         if (!staticRenderer && hostVisible &&
@@ -11283,7 +11306,7 @@ export default function AdmiralHomepageStudio(
                     {fullscreen.active && (
                         <OrbitFullscreenDetails
                             favorites={favorites}
-                            hidePrice={mobilePresentation}
+                            mobile={mobilePresentation}
                             groupControls={groupControls}
                             apartment={selectedApartment}
                             dataset={apartmentData.dataset}
@@ -11732,7 +11755,8 @@ export default function AdmiralHomepageStudio(
                                     active={orbitPanelVisible && !orbitDataMoving}
                                     visible={classicOrbitPanel}
                                     language={detailsLanguage}
-                                    hidePrice={mobilePresentation}
+                                    hidePrice
+                                    mobile={mobilePresentation}
                                     filters={filterResult.filters}
                                     bounds={filterBounds}
                                     areaBounds={filterAreaBounds}
@@ -12406,7 +12430,7 @@ addPropertyControls(AdmiralHomepageStudio, {
         step: .25,
         unit: "views/s",
         description:
-            "Maximum viewpoints per second during desktop dragging. Fast pointer movement is discarded instead of queued. Releasing settles at the nearest displayed viewpoint. Scrolling and phone checkpoint swipes keep their existing speed.",
+            "Maximum viewpoints per second while dragging with a mouse. Release to finish the turn in the direction of the drag.",
     },
     dragReleaseDuration: {
         type: ControlType.Number,
@@ -12417,7 +12441,7 @@ addPropertyControls(AdmiralHomepageStudio, {
         step: .05,
         unit: "s",
         description:
-            "Desktop only. Maximum time to settle at the nearest displayed viewpoint after releasing a drag. Shorter remaining distances finish sooner, down to 0.1 seconds. Does not change full checkpoint moves or dragging speed.",
+            "Maximum time to reach the next viewpoint in the drag direction after releasing the mouse. Shorter remaining distances finish sooner, down to 0.1 seconds.",
     },
     frameBlend: {
         type: ControlType.Number,
@@ -15693,6 +15717,7 @@ const orbitModulo = (value: number, size: number) =>
 
 // Touch picking and camera navigation share one tolerance in scene coordinates.
 const ORBIT_TOUCH_GESTURE_THRESHOLD = 12
+const ORBIT_POINTER_DRAG_THRESHOLD = 8
 const ORBIT_WHEEL_RELEASE_MS = 340
 
 const ORBIT_WHEEL_GESTURE_GAP_MS = 180
@@ -15944,7 +15969,9 @@ function createOrbitPlayer(options: OrbitOptions) {
         moved: boolean
         triggered: boolean
         scrub?: {
+            startPosition: number
             pointerX: number
+            directionAnchorX: number
             inputAt: number
             framesPerPixel: number
             target: number
@@ -17145,21 +17172,24 @@ function createOrbitPlayer(options: OrbitOptions) {
         }
     }
 
-    function finishPointerDrag(event: PointerEvent) {
+    function finishPointerDrag(event: PointerEvent, advance: boolean) {
         if (!drag || touchDragging || drag.id !== event.pointerId) return
+        if (drag.scrub && event.type === "pointerup" && inputAvailable())
+            scrubToPointer(inputPoint(event.clientX, event.clientY).x)
         const scrub = activeScrub()
         if (scrub && event.cancelable) event.preventDefault()
         if (drag.moved) lastInputAt = performance.now()
-        // A pointerup can arrive before the scheduled paint of the last move.
-        // Use its already-decoded pose when choosing the nearest checkpoint.
+        // Flush the final sample before choosing a stop from the displayed pose.
         if (scrub && canRun()) paintScrubPosition()
         releaseDrag()
         if (!scrub) return
         if (canRun()) {
-            const target = nearestCheckpoint(position)
-            const halfArc = total / checkpointCount / 2
-            const fraction = orbitClamp(Math.abs(target - position) / halfArc, 0, 1)
-            // A tiny release must not crawl for the full checkpoint duration.
+            let target = nearestCheckpoint(position)
+            // Keep a checkpoint reached exactly. A short drag can still be at its
+            // starting pose when the speed cap or decoder delayed the first frame.
+            if (advance && (target === scrub.startPosition || Math.abs(target - position) >= .0001))
+                target = nextCheckpoint(position, direction)
+            const fraction = orbitClamp(Math.abs(target - position) / (total / checkpointCount), 0, 1)
             startSettle(target, position, Math.max(.1, dragReleaseDuration * fraction))
         } else interruptedScrub = true
     }
@@ -17436,7 +17466,9 @@ function createOrbitPlayer(options: OrbitOptions) {
             moved: false,
             triggered: moving,
             scrub: bounds ? {
+                startPosition: position,
                 pointerX: point.x,
+                directionAnchorX: point.x,
                 inputAt: performance.now(),
                 framesPerPixel: total / (bounds.width * dragTurnWidths),
                 target: position,
@@ -17456,6 +17488,32 @@ function createOrbitPlayer(options: OrbitOptions) {
         return orbitClamp(requested, -limit, limit)
     }
 
+    function scrubToPointer(pointerX: number) {
+        if (!drag?.scrub) return
+        const scrub = drag.scrub
+        if (pointerX === scrub.pointerX) return
+        if (!drag.moved) {
+            if (Math.abs(pointerX - drag.x) < ORBIT_POINTER_DRAG_THRESHOLD) return
+            dropInspection()
+            state = "moving"
+        }
+        // Track the furthest pointer position in the current direction. Changing
+        // direction takes the same deliberate movement as starting a drag.
+        const delta = scrub.directionAnchorX - pointerX
+        if (Math.sign(delta) === direction || Math.abs(delta) >= ORBIT_POINTER_DRAG_THRESHOLD) {
+            direction = Math.sign(delta)
+            scrub.directionAnchorX = pointerX
+        }
+        const now = performance.now()
+        const requested = (scrub.pointerX - pointerX) * scrub.framesPerPixel
+        scrub.target += boundedDragStep(requested, now - scrub.inputAt, !drag.moved)
+        scrub.pointerX = pointerX
+        scrub.inputAt = now
+        drag.moved = true
+        lastInputAt = now
+        requestPaint()
+    }
+
     function onPointerMove(event: PointerEvent) {
         if (
             !drag ||
@@ -17464,34 +17522,16 @@ function createOrbitPlayer(options: OrbitOptions) {
             !inputAvailable()
         )
             return
-        const dx = inputPoint(event.clientX, event.clientY).x - drag.x
-        if (drag.scrub && !(event.buttons & 1)) {
-            finishPointerDrag(event)
-            return
-        }
-        if (Math.abs(dx) < 8 && !drag.moved) return
-        if (event.cancelable) event.preventDefault()
+        const pointerX = inputPoint(event.clientX, event.clientY).x
         if (drag.scrub) {
-            if (!drag.moved) {
-                dropInspection()
-                state = "moving"
-            }
-            const scrub = drag.scrub
-            const pointerX = drag.x + dx
-            const now = performance.now()
-            const requested = (scrub.pointerX - pointerX) * scrub.framesPerPixel
-            const step = boundedDragStep(requested, now - scrub.inputAt, !drag.moved)
-            // Consume the whole pointer sample even if its distance was capped.
-            // Several samples within one RAF still accumulate their allowed steps.
-            scrub.pointerX = pointerX
-            scrub.inputAt = now
-            direction = Math.sign(step) || direction
-            scrub.target += step
-            drag.moved = true
-            lastInputAt = now
-            requestPaint()
+            if (!(event.buttons & 1)) return finishPointerDrag(event, true)
+            scrubToPointer(pointerX)
+            if (drag.moved && event.cancelable) event.preventDefault()
             return
         }
+        const dx = pointerX - drag.x
+        if (Math.abs(dx) < ORBIT_POINTER_DRAG_THRESHOLD && !drag.moved) return
+        if (event.cancelable) event.preventDefault()
         drag.moved = true
         lastInputAt = performance.now()
         if (drag.triggered) return
@@ -17500,17 +17540,17 @@ function createOrbitPlayer(options: OrbitOptions) {
     }
 
     function onPointerUp(event: PointerEvent) {
-        finishPointerDrag(event)
+        finishPointerDrag(event, true)
     }
 
     function onPointerCancel(event: PointerEvent) {
         if (!drag || touchDragging || drag.id !== event.pointerId) return
-        if (drag.scrub) finishPointerDrag(event)
+        if (drag.scrub) finishPointerDrag(event, false)
         else releaseDrag()
     }
 
     function onLostPointerCapture(event: PointerEvent) {
-        if (drag?.scrub) finishPointerDrag(event)
+        if (drag?.scrub) finishPointerDrag(event, false)
     }
 
     function onClick(event: MouseEvent) {

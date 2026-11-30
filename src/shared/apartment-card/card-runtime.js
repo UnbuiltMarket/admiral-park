@@ -24,10 +24,7 @@ const events = {signal};
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const roomLabel = (value) => String(value ?? '').replace(/terasz/giu, 'Erkély');
 const number = new Intl.NumberFormat('hu-HU', {maximumFractionDigits: 2});
-const priceNumber = new Intl.NumberFormat('hu-HU', {maximumFractionDigits: 2});
 const area = (value) => Number.isFinite(value) ? `${number.format(value)} m²` : 'Nincs adat';
-const price = (value) => Number.isFinite(value) ? `${priceNumber.format(value / 1000000)} M Ft` : 'Ár kérésre';
-const apartmentPrice = (a) => a.price == null && a.status === 'sold' ? 'Nincs megadva' : price(a.price);
 const floorText = (a) => a.floorLabel || (a.floor === 0 ? 'Földszint' : a.floor == null ? 'Nincs adat' : `${a.floor}. emelet`);
 const labels = {available:'Elérhető', under_negotiation:'Tárgyalás alatt', reserved:'Egyeztetés alatt', sold:'Elkelt', unknown:'Érdeklődjön'};
 const statusText = (a) => a.statusLabel || labels[a.status] || labels.unknown;
@@ -71,9 +68,9 @@ function toast(message) {
 }
 // The orbit's compact dataset owns live sales facts; full card geometry and
 // room/media metadata stay on the detailed record. Never mutate either source.
-const liveNumberFacts = ['floor','rooms','bedrooms','areaInterior','areaTerrace','areaGarden','price'];
+const liveNumberFacts = ['floor','rooms','bedrooms','areaInterior','areaTerrace','areaGarden'];
 const liveTextFacts = ['name','building','floorLabel','orientation','layoutLabel','statusLabel','currency'];
-const liveFactKeys = [...liveNumberFacts,...liveTextFacts,'status','priceIncludesVat'];
+const liveFactKeys = [...liveNumberFacts,...liveTextFacts,'status'];
 function byId(id) {
   const record=apartments.find(a=>a.id===id);if(!record)return undefined;
   let live;
@@ -81,13 +78,12 @@ function byId(id) {
   if(!live)return record;
   const facts={};
   for(const key of liveNumberFacts)if(Object.hasOwn(live,key)){
-    const value=live[key];if(value===null||(hasNumber(value)&&value>=0&&(!['floor','price'].includes(key)||Number.isSafeInteger(value))))facts[key]=value;
+    const value=live[key];if(value===null||(hasNumber(value)&&value>=0&&(key!=='floor'||Number.isSafeInteger(value))))facts[key]=value;
   }
   for(const key of liveTextFacts)if(Object.hasOwn(live,key)){
     const value=live[key];if(value===null&&!['building','currency'].includes(key)||typeof value==='string'&&value.length<=1024&&(!['building','currency'].includes(key)||value.trim()))facts[key]=value;
   }
   if(Object.hasOwn(labels,live.status))facts.status=live.status;
-  if(live.priceIncludesVat===null||typeof live.priceIncludesVat==='boolean')facts.priceIncludesVat=live.priceIncludesVat;
   return Object.keys(facts).some(key=>facts[key]!==record[key])?{...record,...facts}:record;
 }
 let renderedFactsSignature='';
@@ -313,9 +309,6 @@ function detailRooms(a) {
 function detailMetrics(a) {
   return `<dl class="detail-metrics${a.areaGarden>0?' has-garden':''}"><div class="detail-id-metric"><dt>Lakás<wbr>szám</dt><dd><h2 class="detail-apartment-number">${esc(a.id)}</h2></dd></div>${detailMetric('Beltér',a.areaInterior)}${detailMetric('Erkély',a.areaTerrace)}${hasNumber(a.areaGarden)&&a.areaGarden>0?detailMetric('Kert',a.areaGarden):''}</dl>`;
 }
-function detailPrice(a) {
-  return hasNumber(a.price)?`<span class="price-value">${priceNumber.format(a.price)}</span> <small class="price-unit">Ft</small>`:`<span class="price-unavailable">${esc(apartmentPrice(a))}</span>`;
-}
 function detailUnitMeta(a) {
   const caption=String(floorText(a)),match=/^(.*?)\s*emelet$/iu.exec(caption);
   const floor=match&&match[1].trim()?`<strong>${esc(match[1].trim())}</strong> emelet`:`<strong>${esc(caption)}</strong>`;
@@ -325,14 +318,13 @@ function refreshFacts() {
   const dialog=$('detail-dialog'),a=dialog?.open&&byId(dialog.dataset.apartment);if(!a)return false;
   const next=factsSignature(a);if(next===renderedFactsSignature)return false;
   renderedFactsSignature=next;
-  const metrics=dialog.querySelector('.detail-area-row'),amount=dialog.querySelector('.detail-price p'),status=dialog.querySelector('.detail-status'),meta=dialog.querySelector('.detail-unit-meta');
+  const metrics=dialog.querySelector('.detail-area-row'),status=dialog.querySelector('.detail-status'),meta=dialog.querySelector('.detail-unit-meta');
   if(metrics)metrics.innerHTML=detailMetrics(a);
-  if(amount)amount.innerHTML=detailPrice(a);
   if(status)status.innerHTML=`<span class="status-pill status-${esc(a.status)}">${esc(statusText(a))}</span>`;
   if(meta)meta.innerHTML=detailUnitMeta(a);
   const summary=typeof a.layoutLabel==='string'&&a.layoutLabel.trim()?a.layoutLabel.trim().replace(/hálószoba/giu,'szoba'):hasNumber(a.rooms)?`${number.format(a.rooms)} szoba`:'';
   for(const heading of dialog.querySelectorAll('.detail-room-panel h3'))heading.innerHTML=`Helyiséglista.${summary?` <span class="detail-layout-label">${esc(summary)}</span>`:''}`;
-  // A refresh must not deliver a PDF snapshot carrying an old price or status.
+  // A refresh must not deliver a PDF snapshot carrying stale apartment details.
   pdfExportJob?.controller.abort();pdfExportJob=null;
   requestAnimationFrame(fitDetailRooms);
   return true;
@@ -353,11 +345,11 @@ function detail(id) {
         </div>
         <hr class="detail-divider">
         ${detailRooms(a)}
-        <div class="detail-conversion"><div class="detail-price"><p>${detailPrice(a)}</p></div><div class="detail-inquiry">${inquiry(a)}</div><div class="detail-downloads detail-footer">${downloadLink(a,true)}<div class="detail-status"><span class="status-pill status-${esc(a.status)}">${esc(statusText(a))}</span></div>${shareControl(a)}</div></div>
+        <div class="detail-conversion"><div class="detail-inquiry">${inquiry(a)}</div><div class="detail-downloads detail-footer">${downloadLink(a,true)}<div class="detail-status"><span class="status-pill status-${esc(a.status)}">${esc(statusText(a))}</span></div>${shareControl(a)}</div></div>
       </aside>
       <nav class="detail-panel-nav" role="tablist" aria-orientation="vertical" aria-label="Alaprajz és helyiséglista"><button type="button" role="tab" id="detail-tab-plan" data-detail-tab="plan" data-top-document-view="plan" aria-controls="detail-document-plan" aria-selected="true" tabindex="0">Alaprajz</button>${floor?'<button type="button" role="tab" id="detail-tab-floor" data-detail-tab="plan" data-top-document-view="floor" aria-controls="detail-document-floor" aria-selected="false" tabindex="-1">Szintrajz</button>':''}<button type="button" role="tab" id="detail-tab-rooms" data-detail-tab="rooms" aria-controls="detail-panel-rooms" aria-selected="false" tabindex="-1">Helyiség<wbr>lista</button></nav>
       <section class="detail-drawing" data-detail-panel="plan" id="detail-panel-plan"><div class="detail-drawing-toolbar"><div class="detail-document-tabs" role="tablist" aria-label="Rajz kiválasztása"><button type="button" id="detail-document-plan-tab" role="tab" data-document-view="plan" aria-selected="true" aria-controls="detail-document-plan">Alaprajz</button>${floor?'<button type="button" id="detail-document-floor-tab" role="tab" data-document-view="floor" aria-selected="false" tabindex="-1" aria-controls="detail-document-floor">Szintrajz</button>':''}</div><div class="detail-drawing-save">${saveButton(a,true)}</div><p class="detail-unit-meta">${detailUnitMeta(a)}</p></div>${detailPlan(a)}${floor?`<section class="detail-floor-plan" data-detail-image-stage="floor" data-image-state="idle" data-document-panel="floor" id="detail-document-floor" role="tabpanel" aria-labelledby="detail-document-floor-tab" hidden><p class="detail-section-label">${esc(floorText(a))} · A, B, C épület</p>${detailImageFeedback('floor')}<img class="detail-floor-image" data-detail-image="floor" data-image-url="${esc(floor.full)}" alt="${esc(floorText(a))} szintrajza" decoding="async"><p class="detail-plan-note">${esc(a.id)} · ${esc(a.building)} épület</p></section>`:''}</section>
-    </div><p class="detail-illustration-note">Az alaprajz illusztráció. Bútorozatlan átadás. Bruttó vételár.</p><div class="toast detail-feedback" role="status" aria-live="polite"></div></div>`;
+    </div><p class="detail-illustration-note">Az alaprajz illusztráció. Bútorozatlan átadás.</p><div class="toast detail-feedback" role="status" aria-live="polite"></div></div>`;
   const shell=dialog.querySelector('.detail-shell');
   if(monogram)shell.style.setProperty('--detail-monogram-image',`url("${monogram.replace(/"/g,'%22')}")`);
   if(logo)shell.style.setProperty('--detail-logo-image',`url("${logo.replace(/"/g,'%22')}")`);
@@ -574,7 +566,7 @@ async function downloadDatasheet(id,trigger) {
     viewBox:floor||!validView?{x:0,y:0,width:1,height:1}:{x:view.x,y:view.y,width:view.width,height:view.height},
     markers:floor?[]:markers.map(marker=>({number:marker.number,x:marker.x,y:marker.y})),
     roomRows,layoutLabel:typeof a.layoutLabel==='string'?a.layoutLabel.replace(/hálószoba/giu,'szoba'):hasNumber(a.rooms)?`${number.format(a.rooms)} szoba`:'',
-    price:hasNumber(a.price)?priceNumber.format(a.price):apartmentPrice(a),priceUnit:hasNumber(a.price)?'Ft':'',status:statusText(a),pageUrl,actionUrl:actionUrl.href,actionIsInquiry:!!inquiryUrl,actionLabel:inquiryUrl?'Érdeklődöm':'Lakás megtekintése',
+    status:statusText(a),pageUrl,actionUrl:actionUrl.href,actionIsInquiry:!!inquiryUrl,actionLabel:inquiryUrl?'Érdeklődöm':'Lakás megtekintése',
     fontRegular:assetUrl('assets/fonts/montserrat/montserrat-pdf-regular.ttf'),fontSemibold:assetUrl('assets/fonts/montserrat/montserrat-pdf-semibold.ttf'),
     logoUrl:assetUrl('assets/brand/admiral-park-full-logo-no-location.svg'),monogramUrl:assetUrl('assets/brand/ap-monogram.png'),
   };
@@ -606,7 +598,7 @@ async function downloadDatasheet(id,trigger) {
 function apartmentLink(id){const u=new URL(safeUrl(config.pageUrl)||location.href);for(const key of ['building','floor','rooms','status','minArea','maxArea','minPrice','maxPrice','terrace','garden','favoritesOnly','search','sort'])u.searchParams.delete(key);u.searchParams.set('apartment',id);return u.href;}
 const sendIcon='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" aria-hidden="true"><path d="m21 3-7.2 18-3.6-7.2L3 10.2 21 3Zm0 0L10.2 13.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function sharePayload(a) {
-  return {title:`Admiral Park · ${a.id}`,text:`Admiral Park ${a.id} lakás · ${area(a.areaInterior)} beltér · ${area(a.areaTerrace)} erkély${hasNumber(a.price)?` · ${price(a.price)}`:''}`,url:apartmentLink(a.id)};
+  return {title:`Admiral Park · ${a.id}`,text:`Admiral Park ${a.id} lakás · ${area(a.areaInterior)} beltér · ${area(a.areaTerrace)} erkély`,url:apartmentLink(a.id)};
 }
 function shareControl(a) {
   const payload=sharePayload(a),email=`mailto:?subject=${encodeURIComponent(payload.title)}&body=${encodeURIComponent(payload.text+'\n\n'+payload.url)}`,whatsapp=`https://wa.me/?text=${encodeURIComponent(payload.text+'\n'+payload.url)}`;
@@ -701,7 +693,7 @@ root.addEventListener('click',event=>{
   }
   if(t.hasAttribute('data-close'))closeDialog(t.closest('dialog'));
   if(t.hasAttribute('data-copy-inquiry')){
-    const a=byId(t.dataset.copyInquiry);if(a)copyText(`Érdeklődöm az Admiral Park ${a.id} lakása iránt.\n${a.building} épület, ${floorText(a)}\nNettó alapterület: ${area(a.areaInterior)}\nErkély: ${area(a.areaTerrace)}\nBruttó ár: ${price(a.price)}\n${apartmentLink(a.id)}`);
+    const a=byId(t.dataset.copyInquiry);if(a)copyText(`Érdeklődöm az Admiral Park ${a.id} lakása iránt.\n${a.building} épület, ${floorText(a)}\nNettó alapterület: ${area(a.areaInterior)}\nErkély: ${area(a.areaTerrace)}\n${apartmentLink(a.id)}`);
   }
 },events);
 function updateFavoriteButton(){
@@ -799,7 +791,7 @@ async function load(){
       for(const a of data.apartments){
         if(!a||typeof a.id!=='string'||!a.id||ids.has(a.id)||!Object.hasOwn(labels,a.status)||typeof a.building!=='string')throw new Error('Hibás vagy ismétlődő lakásadat');
         ids.add(a.id);
-        for(const field of ['floor','rooms','areaInterior','areaTerrace','areaGarden','price'])if(a[field]!=null&&(!hasNumber(a[field])||a[field]<0))throw new Error('Hibás számadat');
+        for(const field of ['floor','rooms','areaInterior','areaTerrace','areaGarden'])if(a[field]!=null&&(!hasNumber(a[field])||a[field]<0))throw new Error('Hibás számadat');
       }
       apartments=data.apartments;favorites=new Set([...favorites].filter(id=>ids.has(id)));
       config.onState?.('ready','');config.onReady?.(controller);
