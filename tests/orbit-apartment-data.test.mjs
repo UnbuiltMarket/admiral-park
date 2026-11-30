@@ -13,8 +13,9 @@ test('orbit JSON retains all 69 canonical units, honest nulls and floorplan crop
  const api=adapter(),parsed=api.parseOrbitApartmentDataset(dataset);
  assert.equal(parsed.apartments.length,69);assert.equal(new Set(parsed.apartments.map(item=>item.id)).size,69);
  const sold=parsed.apartments.find(item=>item.id==='B105'),unknown=parsed.apartments.find(item=>item.id==='A201'),sample=parsed.apartments.find(item=>item.id==='A001');
- assert.equal(sold.status,'sold');assert.equal(sold.price,null);assert.equal(unknown.rooms,null);assert.equal(unknown.areaGarden,null);
- assert.equal(sample.areaInterior,68.67);assert.equal(sample.areaTerrace,39);assert.equal(sample.price,248950000);
+ assert.equal(sold.status,'sold');assert.equal(unknown.rooms,null);assert.equal(unknown.areaGarden,null);
+ assert.equal(sample.areaInterior,68.67);assert.equal(sample.areaTerrace,39);
+ assert.equal(/"(?:price|currency|priceIncludesVat|priceDefinition)"\s*:/.test(JSON.stringify(dataset)),false,'Public data contains monetary fields');
  assert.equal(sample.maskColor,'#2080E0');assert.equal(parsed.apartments.filter(item=>/^#[0-9A-F]{6}$/.test(item.maskColor)).length,69);
  assert.ok(!JSON.stringify(parsed).includes('roomList'));assert.ok(!JSON.stringify(parsed).includes('markers'));assert.ok(!JSON.stringify(parsed).includes('original.png'));
  const plan=api.orbitApartmentPlan(sample,parsed,'https://media.test/apartment-assets');

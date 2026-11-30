@@ -7,6 +7,7 @@ const detail = JSON.parse(await readFile(new URL('../data/apartment-details.json
 const orbit = JSON.parse(await readFile(new URL('../data/apartments.json', import.meta.url), 'utf8'));
 
 test('expanded apartment details preserve all collapsed orbit facts without publishing internal metadata', () => {
+    assert.equal(/"(?:price|currency|priceIncludesVat|priceDefinition)"\s*:/.test(JSON.stringify(detail)),false,'Public data contains monetary fields');
     assert.equal(detail.apartments.length, 69);
     assert.equal(Object.keys(detail.roomLayouts).length, 10);
     assert.equal(detail.apartments.reduce((sum, record) => sum + record.roomList.length, 0), 806);
@@ -14,7 +15,7 @@ test('expanded apartment details preserve all collapsed orbit facts without publ
     for (const apartment of detail.apartments) {
         const collapsed = orbit.apartments.find(record => record.id === apartment.id);
         assert.ok(collapsed, `Matching collapsed apartment ${apartment.id}`);
-        for (const field of ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'price', 'currency', 'priceIncludesVat', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note']) assert.deepEqual(apartment[field], collapsed[field], `${apartment.id} ${field}`);
+        for (const field of ['id', 'name', 'building', 'floor', 'floorLabel', 'rooms', 'bedrooms', 'layoutLabel', 'orientation', 'areaInterior', 'areaTerrace', 'areaGarden', 'status', 'statusLabel', 'apartmentType', 'floorplan', 'note']) assert.deepEqual(apartment[field], collapsed[field], `${apartment.id} ${field}`);
         const plan = `assets/floorplans/types/${apartment.apartmentType}/plan.avif`;
         for (const path of [apartment.floorplan, ...['full', 'original', 'thumbnail'].map(key => apartment.media.floorplan[key]), collapsed.media.floorplan.thumbnail, collapsed.media.floorplan.full]) {
             assert.equal(path, plan, `${apartment.id} floor plan`);
