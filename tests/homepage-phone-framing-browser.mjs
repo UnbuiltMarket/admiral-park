@@ -119,7 +119,7 @@ async function openPreview(page) {
         }), "Set a partial document scroll before releasing the preview bootstrap")
     } finally {
         blocked.resolve()
-        await page.unroute(bootstrap)
+        await page.unrouteAll({ behavior: "wait" })
     }
 }
 
