@@ -1,0 +1,50 @@
+name: Safari tour release check
+on:
+  push:
+    branches: [qa/safari-tour-20261130]
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            qa
+            src/framer/homepage-draft-3
+            assets/orbit-compat-v06/stills
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare the release component
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node qa/build.cjs "$RUNNER_TEMP/tour-fixture"
+      - name: Exercise first scroll and playback in Apple Safari
+        env:
+          HOMEPAGE_GUEST_CODE: ${{ secrets.HOMEPAGE_GUEST_CODE }}
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+          /usr/bin/safaridriver -p 4444 > "$RUNNER_TEMP/tour-driver.log" 2>&1 &
+          driver_pid=$!
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tour-fixture" > "$RUNNER_TEMP/tour-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" "$driver_pid" 2>/dev/null || true' EXIT
+          python3 -u qa/test_safari.py
+      - name: Save Safari observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-tour-observations
+          path: |
+            ${{ runner.temp }}/safari-nov30-results.json
+            ${{ runner.temp }}/safari-nov30-*.png
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,15 @@
+{
+  "startView": "opening",
+  "useGitHubAssets": true,
+  "orbitStartFrame": 0,
+  "orbitLayout": "studio",
+  "orbitStories": false,
+  "showControls": false,
+  "showViewpoints": true,
+  "maskPicking": true,
+  "apartmentLighting": true,
+  "pageBackdrop": true,
+  "orbitBackground": "#ccd7de",
+  "detailsLanguage": "hu",
+  "detailsMode": "preview"
+}
