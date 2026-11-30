@@ -24,7 +24,7 @@ const pricedFixture=[
 
 test('the public inventory contains all 69 apartments and exposes no price bounds',()=>{
  assert.equal(dataset.apartments.length,69);
- assert.ok(dataset.apartments.every(item=>!Number.isFinite(item.price)));
+ assert.ok(dataset.apartments.every(item=>item.price==null));
  assert.equal(getOrbitPriceBounds(dataset.apartments),null);
  assert.deepEqual(plain(getOrbitFilterResult(dataset.apartments,{...empty(),priceMin:200000000,priceMax:300000000})),
   {active:false,matchingIds:dataset.apartments.map(item=>item.id),filters:empty()});

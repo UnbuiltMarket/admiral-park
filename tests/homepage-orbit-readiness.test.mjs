@@ -55,15 +55,15 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         },
         createImageBitmap: async blob => {
             triedBitmaps++;
-            if (blob.corrupt) throw Error('Invalid image');
             if (blob.index === blocked || hangingBitmap) await new Promise(resolve => held.push(resolve));
+            if (blob.corrupt || blob.index === corrupt) throw Error('Invalid image');
             return { width: 960, height: 505, close: () => lateClosed.push(blob.index) };
         },
         Image: class { naturalWidth = 960; naturalHeight = 505; style = {}; removeAttribute() { this.src = '' } async decode() {
             htmlDecodes++;
             if (this.src === 'blob:invalid') throw Error('Invalid image');
         } },
-        URL: { createObjectURL: blob => blob.corrupt ? 'blob:invalid' : 'blob:test', revokeObjectURL() {} },
+        URL: { createObjectURL: blob => blob.corrupt || blob.index === corrupt ? 'blob:invalid' : 'blob:test', revokeObjectURL() {} },
     });
     const surface = canvas();
     const player = createPlayer({ root, canvas: surface, urls: Array.from({ length: 120 }, (_, i) => String(i)),
@@ -72,6 +72,15 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
     t.after(() => { release(); player.destroy(); });
     return {
         player, release, fetches, lateClosed, surface, root, attributes, poster, scene, contextOptions,
+        failHeld(index) {
+            corrupt = index;
+            blocked = undefined;
+            for (const resolve of held.splice(0)) resolve();
+        },
+        setHidden(hidden) {
+            doc.hidden = hidden;
+            doc.dispatchEvent(new Event('visibilitychange'));
+        },
         get triedBitmaps() { return triedBitmaps; }, get htmlDecodes() { return htmlDecodes; },
         pointer(type, clientX) {
             const event = Object.assign(new Event(type, { cancelable: true }), {
@@ -248,4 +257,115 @@ test('a corrupt frame gets one fresh download, and retry resumes the pending com
     await f.tick(1200);
     assert.equal(f.player.snapshot().state, 'checkpoint');
     assert.equal(f.player.snapshot().frame, 30);
+});
+
+test('a manual pause remains manual when Orbit activates in a hidden tab', async t => {
+    const f = fixture(t);
+    f.setHidden(true);
+    await f.player.activate(15, { position: 15, target: 30, paused: true });
+    f.setHidden(false);
+    await f.tick(1200);
+    assert.equal(f.player.snapshot().state, 'paused');
+    assert.equal(f.player.snapshot().userPaused, true);
+    assert.equal(f.player.snapshot().frame, 15);
+    f.player.resume();
+    await setImmediate();
+    await f.tick(1200);
+    assert.equal(f.player.snapshot().state, 'checkpoint');
+    assert.equal(f.player.snapshot().frame, 30);
+});
+
+for (const manual of [false, true]) {
+    test(`retry preserves a ${manual ? 'manual pause' : 'background pause'} after a frame fails while paused`, async t => {
+        const f = fixture(t, { blocked: 25 });
+        await f.player.activate(15);
+        f.player.go(1);
+        await setImmediate();
+        assert.equal(f.player.snapshot().state, 'buffering');
+        if (manual) f.player.pause();
+        f.setHidden(true);
+        assert.equal(f.player.snapshot().state, 'paused');
+        f.failHeld(25);
+        await setImmediate();
+        assert.equal(f.player.snapshot().state, 'error');
+        assert.equal(f.player.snapshot().userPaused, manual);
+        f.setHidden(false);
+        f.release();
+        await f.player.retry();
+        await f.tick(1200);
+        if (manual) {
+            assert.equal(f.player.snapshot().state, 'paused');
+            assert.equal(f.player.snapshot().userPaused, true);
+            f.player.resume();
+            await f.tick(1200);
+        }
+        assert.equal(f.player.snapshot().state, 'checkpoint');
+        assert.equal(f.player.snapshot().frame, 30);
+    });
+}
+
+test('retry can decode in the background without advancing Orbit before the tab is visible', async t => {
+    const f = fixture(t, { corrupt: 25 });
+    await f.player.activate(15);
+    f.player.go(1);
+    await setImmediate();
+    assert.equal(f.player.snapshot().state, 'error');
+    f.setHidden(true);
+    f.release();
+    await f.player.retry();
+    await f.tick(1200);
+    assert.equal(f.player.snapshot().state, 'paused');
+    assert.equal(f.player.snapshot().userPaused, false);
+    assert.equal(f.player.snapshot().frame, 15);
+    f.setHidden(false);
+    await f.tick(1200);
+    assert.equal(f.player.snapshot().state, 'checkpoint');
+    assert.equal(f.player.snapshot().frame, 30);
+});
+
+for (const goDirectly of [false, true]) {
+    test(`a broken arc can be ${goDirectly ? 'reversed' : 'cancelled'} at a usable camera without fetching it again`, async t => {
+        const f = fixture(t, { corrupt: 25 });
+        await f.player.activate(15);
+        f.player.go(1);
+        await setImmediate();
+        assert.equal(f.player.snapshot().state, 'error');
+        assert.equal(f.player.snapshot().recovery?.direction, -1);
+        assert.equal(f.player.snapshot().recovery?.position, 15);
+        f.player.go(1);
+        assert.equal(f.player.snapshot().state, 'error', 'the broken direction remains stopped');
+        if (!goDirectly) {
+            assert.equal(f.player.cancelTurn(), true);
+            const parked = f.player.snapshot();
+            assert.equal(parked.state, 'checkpoint');
+            assert.equal(parked.checkpoint, 1, 'picking has an exact camera again');
+            assert.equal(parked.frame, 15);
+            assert.equal(parked.error, undefined);
+            assert.equal(parked.target, undefined);
+        }
+        f.player.go(-1);
+        await setImmediate();
+        await f.tick(1200);
+        assert.equal(f.player.snapshot().state, 'checkpoint');
+        assert.equal(f.player.snapshot().frame, 0);
+        assert.deepEqual(f.fetches.filter(([index]) => index === 25).map(([, cache]) => cache),
+            ['force-cache', 'reload']);
+    });
+}
+
+test('a corrupt restored route still exposes the decoded camera and allows recovery', async t => {
+    const f = fixture(t, { corrupt: 25 });
+    await f.player.activate(15, { position: 15, target: 30, direction: 1 });
+    await setImmediate();
+    assert.equal(f.player.snapshot().state, 'error');
+    assert.equal(f.player.cancelTurn(), true);
+    assert.equal(f.player.snapshot().checkpoint, 1);
+});
+
+test('a corrupt entry image has no usable camera to cancel to', async t => {
+    const f = fixture(t, { corrupt: 0 });
+    await assert.rejects(f.player.activate(0), /Could not prepare orbit frame 0/);
+    assert.equal(f.player.snapshot().state, 'error');
+    assert.equal(f.player.snapshot().recovery, undefined);
+    assert.equal(f.player.cancelTurn(), false);
 });

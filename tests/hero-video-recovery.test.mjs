@@ -60,6 +60,26 @@ function flight(t, options = {}) {
         pause() { this.paused = true; },
         load() {},
     });
+    const playingOpacity = [];
+    if (options.nativeSeekNeedsPlayback) {
+        let currentTime = 0;
+        Object.defineProperty(video, 'currentTime', {
+            get: () => currentTime,
+            set(value) {
+                video.seeking = true;
+                queueMicrotask(() => {
+                    currentTime = video.paused ? 0 : value + .08;
+                    video.seeking = false;
+                    video.dispatchEvent(new Event('seeked'));
+                });
+            },
+        });
+        const play = video.play.bind(video);
+        video.play = () => {
+            playingOpacity.push(video.style.opacity);
+            return options.nativePlayHangs ? new Promise(() => {}) : play();
+        };
+    }
     let frame;
     if (options.frames) Object.assign(video, {
         requestVideoFrameCallback(cb) { frame = cb; return 1; }, cancelVideoFrameCallback() { frame = null; },
@@ -70,10 +90,12 @@ function flight(t, options = {}) {
         return {ready: options.bytesByUrl ? Promise.resolve(options.bytesByUrl[url]) : options.bytes ?? Promise.resolve('blob:film'), release() { releases.push(url); }};
     };
     const snapshots = [];
+    const motion = Object.assign(new EventTarget(), { matches: options.reduced ?? false });
     const createPlayer = script.runInNewContext({
-        document: doc, navigator: {connection:{saveData:false}}, window: { setTimeout }, clearTimeout, AbortController,
+        document: doc, navigator: {connection:{saveData:options.saveData ?? false}}, window: { setTimeout }, clearTimeout, AbortController,
+        queueMicrotask,
         preferNativeFlightVideo: false,
-        matchMedia: () => new EventTarget(), getComputedStyle: layer => layer.style,
+        matchMedia: () => motion, getComputedStyle: layer => layer.style,
         requestAnimationFrame: () => 0, cancelAnimationFrame() {},
         sequenceClamp: value => Math.max(0, Math.min(1, value)),
         afterHomepagePaint: options.waitForPaint ?? (() => Promise.resolve()),
@@ -82,7 +104,9 @@ function flight(t, options = {}) {
     const controller = createPlayer({
         video, poster: new Layer(), endLayer, url: 'flight.mp4', fallbackUrl: options.fallbackUrl, endPoster: 'landing.avif',
         lastFrame: 63, startAtEnd: false, fadeExtension: () => 0, preparedVideo: options.prepared,
+        restoration: options.restoration,
         resumeWhenVisible: options.resumeWhenVisible,
+        frameCanvas: options.frameCanvas,
         holdVideoForHandoff: options.holdVideoForHandoff,
         matchedEndpoint: options.matchedEndpoint,
         canShowMatchedEndpoint: options.canShowMatchedEndpoint,
@@ -91,7 +115,7 @@ function flight(t, options = {}) {
     t.after(() => controller.destroy());
     const event = type => video.dispatchEvent(new Event(type));
     return {
-        video, endLayer, controller, event, requests, releases, doc,
+        video, endLayer, controller, event, requests, releases, doc, playingOpacity,
         state: () => snapshots.at(-1)?.state,
         move(time) { video.currentTime = time; event('timeupdate'); },
         present(time) { frame?.(0, {mediaTime:time}); },
@@ -99,6 +123,35 @@ function flight(t, options = {}) {
         async advance(ms) { t.mock.timers.tick(ms); await setImmediate(); },
     };
 }
+
+test('a restored flight aligns a native decoder that seeks to zero while paused', async t => {
+    const f = flight(t, { frameCanvas: {}, nativeSeekNeedsPlayback: true, restoration: { state: 'moving', progress: .25 } });
+    await setImmediate();
+    assert.equal(f.video.currentTime, 1.08);
+    assert.equal(f.video.paused, false);
+    assert.deepEqual(f.playingOpacity, ['0', '0'], 'warming and seeking keep the replacement video concealed');
+    assert.equal(f.video.style.opacity, '1', 'the aligned playback can reveal the video');
+    assert.notEqual(f.state(), 'error');
+});
+
+test('a restored paused flight stays paused until the visitor resumes it', async t => {
+    const f = flight(t, { frameCanvas: {}, nativeSeekNeedsPlayback: true, restoration: { state: 'paused', progress: .25 } });
+    await setImmediate();
+    assert.equal(f.state(), 'paused');
+    assert.equal(f.video.playCalls, 0);
+    await f.start();
+    assert.equal(f.video.currentTime, 1.08);
+    assert.equal(f.video.paused, false);
+});
+
+test('a native replacement that never starts returns to visible recovery', async t => {
+    const f = flight(t, { frameCanvas: {}, nativeSeekNeedsPlayback: true, nativePlayHangs: true, restoration: { state: 'moving', progress: .25 } });
+    await setImmediate();
+    assert.equal(f.state(), 'loading');
+    await f.advance(1200);
+    assert.equal(f.state(), 'error');
+    assert.equal(f.video.paused, true);
+});
 
 test('a failed lightweight flight uses the original file before falling back to a still', async t => {
     const f = flight(t, { fallbackUrl: 'original.mp4', bytesByUrl: {'flight.mp4': null, 'original.mp4': 'blob:original'} });
@@ -235,7 +288,10 @@ for (const mode of ['unreadable', 'pending']) {
         assert.equal(f.state(), 'error');
         assert.equal(f.endLayer.style.opacity, '0');
         f.endLayer.decode = () => Promise.resolve();
-        f.controller.skip();
+        await f.start();
+        f.move(4);
+        f.video.ended = true;
+        f.event('ended');
         await setImmediate();
         assert.equal(f.state(), 'arrival');
         assert.equal(f.endLayer.style.opacity, '1');
@@ -254,6 +310,57 @@ test('a genuinely ended, visible video remains a usable endpoint if its still fa
     assert.equal(f.video.style.opacity, '1');
     assert.equal(f.endLayer.style.opacity, '0');
 });
+
+test('a ready movie starts while its landing still is still decoding', async t => {
+    const f = flight(t);
+    f.endLayer.decode = () => new Promise(() => {});
+    await f.start();
+    assert.equal(f.video.playCalls, 1);
+    f.move(4);
+    f.video.ended = true;
+    f.event('ended');
+    await setImmediate();
+    assert.equal(f.state(), 'arrival');
+    assert.equal(f.controller.hasVisibleVideo(), true);
+    assert.equal(f.endLayer.style.opacity, '0');
+});
+
+test('skipping a pending download advances immediately and ignores the late media', async t => {
+    let complete;
+    const f = flight(t, { bytes: new Promise(resolve => { complete = resolve; }) });
+    f.endLayer.decode = () => new Promise(() => {});
+    await f.start();
+    assert.equal(f.state(), 'loading');
+    f.controller.skip();
+    await setImmediate();
+    assert.equal(f.state(), 'arrival');
+    assert.deepEqual(f.releases, ['flight.mp4']);
+    complete('blob:late');
+    await f.advance(10000);
+    assert.equal(f.state(), 'arrival');
+    assert.equal(f.video.playCalls, 0);
+    assert.equal(f.endLayer.style.opacity, '0');
+});
+
+test('skip can interrupt landing recovery and leave a failed chapter even without a still', async t => {
+    const f = flight(t, { bytes: Promise.resolve(null) });
+    f.endLayer.decode = () => new Promise(() => {});
+    await f.start();
+    assert.equal(f.state(), 'loading');
+    f.controller.skip();
+    await f.advance(10000);
+    assert.equal(f.state(), 'arrival');
+    assert.equal(f.endLayer.style.opacity, '0');
+});
+
+for (const preference of ['reduced', 'saveData']) {
+    test('portrait media does not preload with the ' + preference + ' preference', t => {
+        const f = flight(t, { frameCanvas: {}, [preference]: true });
+        assert.equal(f.video.src, undefined);
+        assert.equal(f.video.preload, undefined);
+        assert.deepEqual(f.requests, []);
+    });
+}
 
 test('partial downloads stay on the start image; a transferred prefetch is used just once', async t => {
     let done, released = 0;

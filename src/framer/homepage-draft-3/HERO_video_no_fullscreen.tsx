@@ -636,6 +636,23 @@ interface HomepageChannel {
 const homepageChannels = new Map<HTMLElement, HomepageChannel>()
 const homepageSubscribers = new Set<() => void>()
 const notifyHomepage = () => homepageSubscribers.forEach((update) => update())
+type HomepageJourneyContinuation =
+    | { stage: "approach" | "building" | "connection" | "orbitApproach"; flight: SequenceSnapshot }
+    | { stage: "handoff"; frame: number }
+    | { stage: "orbit"; orbit: OrbitSnapshot }
+
+interface HomepageJourneyReplica {
+    root: HTMLElement
+    width: number
+    height: number
+    location: () => string
+    startView: "opening" | "orbit"
+    frameCount: number
+    cameraCount: number
+    capture: () => HomepageJourneyContinuation | null
+}
+
+let homepageJourneyReplica: HomepageJourneyReplica | null = null
 const HOMEPAGE_EMPTY_CHECKPOINT_URLS: readonly string[] = []
 const defaultGardenTitle = "Üdvözöljük az új otthonában!"
 const defaultGardenBody = "Az Admiral Park kertjében 46 különböző fafaj kap helyet, így a kilátás évszakról évszakra változik."
@@ -1092,6 +1109,7 @@ const homepageOrbitEntryStyles = `
     transform: translate(-50%, -50%);
 }
 [data-orbit-fullscreen-surface][data-active="true"] :is([data-journey-loading], [data-orbit-recovery]) { left: 50%; top: 50%; }
+[data-orbit-recovery] { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; width: max-content; max-width: 90%; }
 [data-journey-loading] {
     display: flex; align-items: center; gap: .55em; width: max-content; max-width: 90%;
     padding: 9px 16px; border: 1px solid rgba(255,255,255,.8); border-radius: 999px;
@@ -1459,6 +1477,17 @@ function JourneyLoadingNotice({ label, kind }: { label: string; kind: "flight" |
     return visible ? <span data-journey-loading={kind} role="status">{label}</span> : null
 }
 
+function FlightSkipButton({ label, delayed, onSkip }: { label: string; delayed: boolean; onSkip: () => void }) {
+    const [visible, setVisible] = React.useState(false)
+    React.useEffect(() => {
+        if (!delayed) return
+        const timer = window.setTimeout(() => setVisible(true), 1800)
+        return () => window.clearTimeout(timer)
+    }, [delayed])
+    if (delayed && !visible) return null
+    return <button type="button" style={{ ...homepageButton, minHeight: 44 }} onClick={onSkip}>{label}</button>
+}
+
 function OrbitEntryNotice({ mobile, embeddedTouch, failed, language }: {
     mobile: boolean
     embeddedTouch: boolean
@@ -1594,6 +1623,9 @@ function homepageImageRect(
 interface HomepagePagePin {
     owners: Set<symbol>
     release: () => void
+}
+function homepageTourAligned(box: DOMRect) {
+    return box.width > 0 && box.height > 0 && Math.abs(box.top) <= 2
 }
 function pinHomepagePage(): () => void {
     const key = Symbol.for("admiral-park:homepage-page-pin:v1")
@@ -8270,6 +8302,8 @@ export default function AdmiralHomepageStudio(
     })
     const [reduced, setReduced] = React.useState(false)
     const [hostVisible, setHostVisible] = React.useState(false)
+    const [hostAligned, setHostAligned] = React.useState(false)
+    const [journeyInputReady, setJourneyInputReady] = React.useState(false)
     const [hostRendered, setHostRendered] = React.useState(false)
     // Keep the camera and its buffers while the visitor scrolls below it.
     const hostActive = hostVisible || (hostRendered && stage === "orbit")
@@ -8449,14 +8483,14 @@ export default function AdmiralHomepageStudio(
     useHomepageLayoutEffect(() => {
         const media = window.matchMedia(PORTRAIT_PHONE)
         const select = () => {
-            // Rotation during a flight must preserve the current chapter and playhead.
+            // Use the new orientation for a fresh opening, including after a Home reset.
             setPortraitPhone(previous => previous === null || rootRef.current?.dataset.homepageStage === "opening"
                 ? media.matches : previous)
         }
         select()
         media.addEventListener("change", select)
         return () => media.removeEventListener("change", select)
-    }, [])
+    }, [stage])
     const portraitFrameRef = React.useRef<HTMLCanvasElement>(null)
     const portraitLakeHoldRef = React.useRef<HTMLImageElement>(null)
     const portraitPoolHoldRef = React.useRef<HTMLImageElement>(null)
@@ -9025,6 +9059,7 @@ export default function AdmiralHomepageStudio(
                 })
             const rendered = !hidden && box.width > 0 && box.height > 0
             setHostRendered(rendered)
+            setHostAligned(rendered && homepageTourAligned(box))
             setHostVisible(
                 rendered &&
                     box.bottom > 0 &&
@@ -9061,6 +9096,9 @@ export default function AdmiralHomepageStudio(
         const end = (event: Event) => {
             if (watched.has(event.target as HTMLElement)) schedule()
         }
+        // IntersectionObserver can stay intersecting throughout a gradual return to the top.
+        const scroll = () => setHostAligned(homepageTourAligned(root.getBoundingClientRect()))
+        window.addEventListener("scroll", scroll, { passive: true })
         window.addEventListener("resize", schedule)
         window.addEventListener("transitionend", end, true)
         window.addEventListener("animationend", end, true)
@@ -9071,6 +9109,7 @@ export default function AdmiralHomepageStudio(
             resize.disconnect()
             intersection.disconnect()
             mutations.disconnect()
+            window.removeEventListener("scroll", scroll)
             window.removeEventListener("resize", schedule)
             window.removeEventListener("transitionend", end, true)
             window.removeEventListener("animationend", end, true)
@@ -9096,10 +9135,12 @@ export default function AdmiralHomepageStudio(
     }, [staticRenderer, hostRendered, hostActive])
 
     React.useEffect(() => {
-        if (!staticRenderer && hostVisible &&
-            (stage !== "orbit" || !useStudio || fullscreen.active))
+        const root = rootRef.current
+        if (staticRenderer || !root || !hostVisible || !journeyInputReady) return
+        if (fullscreen.active || (hostAligned && homepageTourAligned(root.getBoundingClientRect()) &&
+            (stage !== "orbit" || !useStudio)))
             return pinHomepagePage()
-    }, [staticRenderer, hostVisible, stage, useStudio, fullscreen.active])
+    }, [staticRenderer, hostVisible, hostAligned, journeyInputReady, stage, useStudio, fullscreen.active])
 
     React.useEffect(() => {
         if (!hostVisible && detailApartmentId) closeApartmentDetails()
@@ -9134,6 +9175,7 @@ export default function AdmiralHomepageStudio(
         let presentationProgress = previewStage === "orbit" || previewStage === "handoff" ? 1 : 0
         let mobileLayout: HomepageMobileLayout | null = null
         let hero: ReturnType<typeof createHeroSequence> | ReturnType<typeof createHomepageHeroVideo> | null = null
+        let openingVideoHold: ReturnType<typeof createHomepageHeroVideo> | null = null
         let activeSequence: "SEQ_01" | "SEQ_02" | "SEQ_03" = "SEQ_01",
             connectionWarmed = false
         let nextFilm: { url: string; media: ReturnType<typeof prepareFlightVideo> } | undefined
@@ -9541,10 +9583,24 @@ export default function AdmiralHomepageStudio(
             else if (poster!.getAttribute("src") !== url) poster!.src = url
             setPosterUrl(url)
         }
-        function destroyHero() {
+        function releaseOpeningVideoHold() {
+            const previous = openingVideoHold
+            openingVideoHold = null
+            previous?.destroy({ preserveEndLayer: true })
+        }
+        function destroyHero(keepOpeningVideo = false) {
             heroGeneration++
             hero?.destroy()
             hero = null
+            if (!keepOpeningVideo) releaseOpeningVideoHold()
+        }
+        function holdOpeningVideoForConnection() {
+            if (hero && "hasVisibleVideo" in hero && hero.hasVisibleVideo()) {
+                releaseOpeningVideoHold()
+                openingVideoHold = hero
+                hero = null
+                heroGeneration++
+            } else destroyHero()
         }
         function clearPortraitHolds() {
             for (const layer of [portraitLakeHoldRef.current, portraitPoolHoldRef.current]) {
@@ -9559,7 +9615,7 @@ export default function AdmiralHomepageStudio(
             }
         }
         function sequenceInput(event: Event) {
-            if (homepageBlocked(event.target)) return false
+            if (!homepageTourAligned(root!.getBoundingClientRect()) || homepageBlocked(event.target)) return false
             if (event instanceof WheelEvent && resetWheelAt !== null) {
                 const now = performance.now(),
                     quiet = now - resetWheelAt
@@ -9637,7 +9693,9 @@ export default function AdmiralHomepageStudio(
                       orbitSnapshot = snapshot
                       const viewChanged = previous.state !== snapshot.state ||
                           previous.checkpoint !== snapshot.checkpoint ||
-                          previous.suspended !== snapshot.suspended
+                          previous.suspended !== snapshot.suspended ||
+                          previous.recovery?.position !== snapshot.recovery?.position ||
+                          previous.recovery?.direction !== snapshot.recovery?.direction
                       if (viewChanged) {
                           maskPickerRef.current?.refresh()
                           if (snapshot.state !== "checkpoint" || snapshot.checkpoint < 0)
@@ -9684,6 +9742,7 @@ export default function AdmiralHomepageStudio(
         }
         // The visitor's next gesture adopts this download, even if it is still in progress.
         function warmConnection() {
+            if (!canWarmNextFilm()) return
             if (connectionVideoUrl) {
                 if (heroSnapshot.state === "arrival") {
                     if (portraitMedia && connectionVideo) {
@@ -9695,7 +9754,7 @@ export default function AdmiralHomepageStudio(
                 }
                 return
             }
-            if (connectionWarmed || !canWarmNextFilm()) return
+            if (connectionWarmed) return
             connectionWarmed = true
             let next = 0
             async function worker() {
@@ -9723,7 +9782,7 @@ export default function AdmiralHomepageStudio(
             }
             void Promise.all([worker(), worker()])
         }
-        function mountHero(atEnd = false) {
+        function mountHero(atEnd = false, restoration?: SequenceSnapshot) {
             if (disposed) return
             setGardenIntroStarted(false)
             setEnteredOrbit(false)
@@ -9739,7 +9798,7 @@ export default function AdmiralHomepageStudio(
             activeSequence = "SEQ_01"
             root!.dataset.activeSequence = activeSequence
             changePoster(atEnd ? heroEndPoster : heroStartPoster)
-            heroSnapshot = {
+            heroSnapshot = restoration ?? {
                 state: atEnd ? "arrival" : "opening",
                 progress: atEnd ? 1 : 0,
                 frame: atEnd ? heroUrls.length - 1 : 0,
@@ -9749,7 +9808,7 @@ export default function AdmiralHomepageStudio(
                 downloaded: 0,
             }
             setHeroState(heroSnapshot.state)
-            changeStage(atEnd ? "building" : "opening")
+            changeStage(atEnd ? "building" : restoration ? "approach" : "opening")
             const generation = ++heroGeneration
             const onUpdate = (snapshot: SequenceSnapshot) => {
                 if (disposed || generation !== heroGeneration) return
@@ -9766,7 +9825,7 @@ export default function AdmiralHomepageStudio(
                     snapshot.state === "arrival" ||
                     snapshot.state === "reduced"
                 ) {
-                    if (heroVideoUrl) changePoster(heroEndPoster)
+                    if (heroVideoUrl && snapshot.endPosterReady) changePoster(heroEndPoster)
                     changeStage("building")
                 } else if (snapshot.state === "opening")
                     changeStage("opening")
@@ -9794,6 +9853,7 @@ export default function AdmiralHomepageStudio(
                     endPoster: portraitStoryActive ? PORTRAIT_ENDPOINTS + "/seq-01/portrait/lake-end-still.webp" : heroEndPoster,
                     graphicUrl: portraitMedia ? undefined : HOMEPAGE_HERO_INFOGRAPHIC,
                     startAtEnd: atEnd, lastFrame: heroUrls.length - 1,
+                    restoration,
                     resumeWhenVisible: phone,
                     fadeExtension: () => fadeExtensionRef.current,
                     onUpdate,
@@ -9869,19 +9929,24 @@ export default function AdmiralHomepageStudio(
             if (hero && "leave" in hero) void hero.leave(startConnection)
             else startConnection()
         }
-        function startConnection() {
-            if (disposed || currentStage !== "building") return
+        function startConnection(restoration?: SequenceSnapshot) {
+            if (disposed || (!restoration && currentStage !== "building")) return
+            const atEnd = restoration?.state === "arrival" || restoration?.state === "reduced"
             setGardenIntroStarted(false)
-            beginStoryDeparture("neighborhood")
+            if (!restoration) beginStoryDeparture("neighborhood")
             enterToken++
-            destroyHero()
+            holdOpeningVideoForConnection()
             clearApartmentDetails()
             presentationProgress = 0
             applyPresentation()
             activeSequence = "SEQ_02"
             root!.dataset.activeSequence = activeSequence
-            changePoster(heroEndPoster)
-            if (connectionVideoUrl) heroSnapshot = { ...heroSnapshot, state: "loading", progress: 0, frame: 0 }
+            if (restoration || heroSnapshot.endPosterReady !== false)
+                changePoster(atEnd ? connectionEndPoster : heroEndPoster)
+            if (connectionVideoUrl) {
+                heroSnapshot = restoration ?? { ...heroSnapshot, state: "loading", progress: 0, frame: 0 }
+                setHeroState(heroSnapshot.state)
+            }
             changeStage("connection")
             const generation = ++heroGeneration
             let completed = false,
@@ -9920,7 +9985,7 @@ export default function AdmiralHomepageStudio(
                 }
                 publish()
                 if (connectionVideoUrl && (snapshot.state === "arrival" || snapshot.state === "reduced")) {
-                    changePoster(connectionEndPoster)
+                    if (snapshot.endPosterReady !== false) changePoster(connectionEndPoster)
                     if (snapshot.state === "arrival") warmNextFilm(approachFlight)
                 }
             }
@@ -9935,11 +10000,13 @@ export default function AdmiralHomepageStudio(
                     url: connectionFlight, fallbackUrl: portraitMedia ? connectionFlight : connectionVideoUrl,
                     endPoster: portraitStoryActive ? PORTRAIT_ENDPOINTS + "/seq-02/portrait/pool-end-still.webp" : connectionEndPoster,
                     preparedVideo: takeNextFilm(connectionFlight),
-                    startAtEnd: false, lastFrame: connectionPlaybackUrls.length - 1,
+                    onVisualReady: releaseOpeningVideoHold,
+                    startAtEnd: atEnd, lastFrame: connectionPlaybackUrls.length - 1,
+                    restoration: atEnd ? undefined : restoration,
                     resumeWhenVisible: phone,
                     fadeExtension: () => fadeExtensionRef.current, onUpdate: onConnectionUpdate,
                 })
-                hero.start()
+                if (!restoration) hero.start()
                 return
             }
             hero = createHeroSequence({
@@ -9985,23 +10052,23 @@ export default function AdmiralHomepageStudio(
             })
             hero.start()
         }
-        function startOrbitApproach() {
-            if (!connectionLanded() || disposed || !orbit || !connectionVideo || !heroEndLayerRef.current) return
+        function startOrbitApproach(restoration?: SequenceSnapshot) {
+            if ((!restoration && !connectionLanded()) || disposed || !orbit || !connectionVideo || !heroEndLayerRef.current) return
             if (reducedMedia.matches) {
                 void activateOrbit(0)
                 return
             }
-            beginStoryDeparture("garden")
-            destroyHero()
+            if (!restoration) beginStoryDeparture("garden")
+            destroyHero(true)
             activeSequence = "SEQ_03"
             root!.dataset.activeSequence = activeSequence
-            changePoster(connectionEndPoster)
-            heroSnapshot = { ...heroSnapshot, state: "loading", progress: 0, frame: 0 }
-            setHeroState("loading")
+            if (restoration || heroSnapshot.endPosterReady !== false) changePoster(connectionEndPoster)
+            heroSnapshot = restoration ?? { ...heroSnapshot, state: "loading", progress: 0, frame: 0 }
+            setHeroState(heroSnapshot.state)
             changeStage("orbitApproach")
             const generation = ++heroGeneration
             const matchesV2Endpoint = portraitApproach.endsWith("/seq3-v2.mp4")
-            let lastPaintAt: number | undefined, landingScheduled = false, filmProgress = 0
+            let lastPaintAt: number | undefined, landingScheduled = false, filmProgress = restoration?.progress ?? 0
             function present(progress: number) {
                 if (progress === presentationProgress) return
                 presentationProgress = progress
@@ -10028,6 +10095,7 @@ export default function AdmiralHomepageStudio(
                 }
                 queueMicrotask(() => settle(performance.now()))
             }
+            if (restoration) present(portraitApproach ? sequenceClamp((filmProgress - .18) / .47) : filmProgress)
             // Prepare the matching checkpoint still while the last flight is playing.
             void orbit.prepare(0).catch(() => {})
             hero = createHomepageHeroVideo({
@@ -10035,10 +10103,12 @@ export default function AdmiralHomepageStudio(
                 url: approachFlight, fallbackUrl: portraitApproach || HOMEPAGE_ORBIT_APPROACH_VIDEO,
                 endPoster: matchesV2Endpoint ? PORTRAIT_ENDPOINTS + "/seq-03/portrait/orbit-end-still.webp" : checkpointZeroPoster,
                 preparedVideo: takeNextFilm(approachFlight),
+                onVisualReady: releaseOpeningVideoHold,
                 holdVideoForHandoff: !!portraitApproach,
                 matchedEndpoint: matchesV2Endpoint ? "handoff" : undefined,
                 canShowMatchedEndpoint: () => presentationProgress === 1,
-                startAtEnd: false, lastFrame: 1, fadeExtension: () => fadeExtensionRef.current,
+                startAtEnd: restoration?.state === "arrival", lastFrame: 1, fadeExtension: () => fadeExtensionRef.current,
+                restoration,
                 resumeWhenVisible: phone,
                 onUpdate(snapshot) {
                     if (disposed || generation !== heroGeneration || currentStage !== "orbitApproach") return
@@ -10064,15 +10134,14 @@ export default function AdmiralHomepageStudio(
                     if (snapshot.state === "arrival" || snapshot.state === "reduced") land()
                 },
             })
-            hero.start()
+            if (!restoration) hero.start()
         }
         function overview() {
             mountHero(false)
         }
         function revealJourney() {
-            if (currentStage !== "orbit" || !studioEnabled.current) return
             const box = root!.getBoundingClientRect()
-            if (box.top >= 0 && isVisible(box)) return
+            if (homepageTourAligned(box)) return
             root!.scrollIntoView({ block: "start", behavior: "instant" })
             if (isVisible()) setHostVisible(true)
         }
@@ -10380,7 +10449,7 @@ export default function AdmiralHomepageStudio(
             if (event.defaultPrevented) return
             const box = root!.getBoundingClientRect()
             if (
-                !isVisible(box) ||
+                !homepageTourAligned(box) ||
                 event.clientX < box.left ||
                 event.clientX > box.right ||
                 event.clientY < box.top ||
@@ -10476,7 +10545,7 @@ export default function AdmiralHomepageStudio(
                 if (
                     !touch ||
                     document.hidden ||
-                    !isVisible(box) ||
+                    !homepageTourAligned(box) ||
                     touch.clientX < box.left ||
                     touch.clientX > box.right ||
                     touch.clientY < box.top ||
@@ -10526,6 +10595,7 @@ export default function AdmiralHomepageStudio(
             (event) => {
                 if (
                     !isVisible() ||
+                    (currentStage !== "orbit" && !homepageTourAligned(root!.getBoundingClientRect())) ||
                     homepageBlocked(event.target) ||
                     event.ctrlKey ||
                     event.metaKey ||
@@ -10621,15 +10691,41 @@ export default function AdmiralHomepageStudio(
         if (studioViewportRef.current)
             presentationResize.observe(studioViewportRef.current)
         applyPresentation()
+        let replica: HomepageJourneyReplica | null = null
         if (staticRenderer) {
             changeStage(previewStage)
             changePoster(initialPoster)
         } else {
             const previous = interruptedOrbit.current
             interruptedOrbit.current = null
-            const restore = previous && previous.location === orbitLocationKey() && previous.startView === startView &&
+            const outgoing = homepageJourneyReplica
+            // Framer can reveal the incoming copy before it cleans up the outgoing effect.
+            const continuation = outgoing && outgoing.root !== root &&
+                (outgoing.width !== innerWidth || outgoing.height !== innerHeight) &&
+                !outgoing.root.getClientRects().length && outgoing.location() === orbitLocationKey() &&
+                outgoing.startView === startView && outgoing.frameCount === orbitUrls.length &&
+                outgoing.cameraCount === cameraCount ? outgoing.capture() : null
+            replica = {
+                root, width: innerWidth, height: innerHeight, location: orbitLocationKey,
+                startView, frameCount: orbitUrls.length, cameraCount,
+                capture: () => {
+                    switch (currentStage) {
+                        case "approach": return heroVideoUrl ? { stage: currentStage, flight: heroSnapshot } : null
+                        case "building": return { stage: currentStage, flight: heroSnapshot }
+                        case "connection": return connectionVideoUrl ? { stage: currentStage, flight: heroSnapshot } : null
+                        case "orbitApproach": return { stage: currentStage, flight: heroSnapshot }
+                        case "handoff": return orbitLocation ? null : { stage: currentStage, frame: requestedOrbitFrame }
+                        case "orbit": return orbit && !orbitLocationApartment && !orbitLocationGroup
+                            ? { stage: currentStage, orbit: orbit.snapshot() } : null
+                        default: return null
+                    }
+                },
+            }
+            homepageJourneyReplica = replica
+            const localOrbit = previous && previous.location === orbitLocationKey() && previous.startView === startView &&
                 previous.start === orbitStartIndex && previous.cameraCount === cameraCount &&
                 previous.frameCount === orbitUrls.length ? previous.view : null
+            const restore = continuation?.stage === "orbit" ? continuation.orbit : localOrbit
             if (restore) {
                 const target = restore.target ?? (restore.state === "moving" || restore.state === "buffering"
                     ? Math.round(Math.round(restore.position * cameraCount / orbitUrls.length) * orbitUrls.length / cameraCount)
@@ -10638,10 +10734,45 @@ export default function AdmiralHomepageStudio(
                 void activateOrbit(restore.frame, { position: restore.position, target, paused: restore.userPaused, direction: restore.direction })
             } else if (startView === "orbit" || orbitLocation)
                 openOrbitFromLink(orbitLocationApartment, orbitLocationGroup, true)
+            else if (continuation?.stage === "approach") mountHero(false, continuation.flight)
+            else if (continuation?.stage === "building") mountHero(true)
+            else if (continuation?.stage === "connection") startConnection(continuation.flight)
+            else if (continuation?.stage === "orbitApproach") startOrbitApproach(continuation.flight)
+            else if (continuation?.stage === "handoff") showLinkedOrbit(continuation.frame)
             else mountHero()
+        }
+        if (!staticRenderer) {
+            root.dataset.journeyInputReady = "true"
+            setJourneyInputReady(true)
+            const startup = (window as Window & {
+                admiralTourStartup?: { take: () => number }
+            }).admiralTourStartup
+            const initialDistance = startup?.take() ?? 0
+            if (initialDistance > 0 && currentStage === "opening" &&
+                homepageTourAligned(root.getBoundingClientRect())) {
+                lastWheelAt = performance.now()
+                if (initialDistance >= triggerDistance) actions.current?.resumeHero()
+                else {
+                    wheelCanEnter = true
+                    wheelIntent = initialDistance
+                }
+            }
         }
         publish()
         return () => {
+            delete root.dataset.journeyInputReady
+            setJourneyInputReady(false)
+            if (replica && homepageJourneyReplica === replica) {
+                // Keep a short-lived snapshot when the old root is cleaned up first.
+                const outgoing = replica
+                const continuation = outgoing.capture()
+                const location = outgoing.location()
+                outgoing.capture = () => continuation
+                outgoing.location = () => location
+                window.setTimeout(() => {
+                    if (homepageJourneyReplica === outgoing) homepageJourneyReplica = null
+                }, 1000)
+            }
             disposed = true
             enterToken++
             if (currentStage === "orbit" && orbit) {
@@ -10891,7 +11022,7 @@ export default function AdmiralHomepageStudio(
     }, [arriving, useGitHubAssets, useVisibleMaskSelection, orbitGroup, orbitApartmentTarget,
         apartmentData.dataset, filterMatches, previewApartmentId])
     // The last SEQ_02 poster is also the held first frame of SEQ_03.
-    const gardenVisible = !!connectionVideoUrl && stage === "connection" && posterUrl === connectionEndPoster &&
+    const gardenVisible = !!connectionVideoUrl && stage === "connection" &&
         (staticRenderer || heroState === "arrival" || heroState === "reduced")
     const phoneStoryScene = useGitHubAssets && !directOrbitEntry && !fullscreen.active
         ? stage === "building" && (staticRenderer || heroState === "arrival" || heroState === "reduced")
@@ -10910,6 +11041,7 @@ export default function AdmiralHomepageStudio(
     const orbitStatic = staticRenderer && editorView === "orbit"
     const checkpoints = Math.round(Math.max(2, Math.min(16, checkpointCount)))
     const paused = orbitInfo.state === "paused"
+    const recoveryDirection = orbitInfo.recovery?.direction
     const orbitMoving = orbitInfo.state !== "checkpoint"
     // Retain the preceding apartment until the destination mask has resolved.
     const orbitDataMoving = orbitMoving ||
@@ -11075,7 +11207,7 @@ export default function AdmiralHomepageStudio(
                     position: "absolute",
                     inset: 0,
                     zIndex: 2,
-                    touchAction: "pinch-zoom",
+                    touchAction: hostAligned && journeyInputReady ? "pinch-zoom" : "pan-y pinch-zoom",
                     backgroundImage: heroVideoUrl && !directOrbitEntry && posterUrl === heroStartPoster &&
                         (stage === "opening" || stage === "approach") && !portraitMedia ? `url("${HOMEPAGE_HERO_PREVIEW}")` : undefined,
                     backgroundSize: "cover",
@@ -11088,7 +11220,7 @@ export default function AdmiralHomepageStudio(
                 }}
             >
                 <div data-flight-media="">
-                {portraitOpeningIntro && !directOrbitEntry && (stage === "opening" || stage === "approach") && (
+                {portraitOpeningIntro && !directOrbitEntry && stage !== "orbit" && (
                     <picture style={{ display: "contents" }}>
                         <source media={PORTRAIT_PHONE} srcSet={PORTRAIT_OPENING_STILL} />
                         <img data-portrait-opening-still="" alt="" decoding="async" draggable={false}
@@ -11274,6 +11406,20 @@ export default function AdmiralHomepageStudio(
                                 onClick={() => void (rootRef.current as (HTMLElement & { retryOrbit?: () => Promise<void> }) | null)?.retryOrbit?.()}>
                                 {detailsLanguage === "en" ? "Retry orbit" : "3D nézet újrapróbálása"}
                             </button>
+                            {orbitInfo.recovery && (
+                                <button type="button" style={homepageButton}
+                                    onClick={() => actions.current?.orbit?.cancelTurn()}>
+                                    {detailsLanguage === "en" ? "Stay on this view" : "Nézet megtartása"}
+                                </button>
+                            )}
+                            {recoveryDirection && (
+                                <button type="button" style={homepageButton}
+                                    onClick={() => actions.current?.orbit?.go(recoveryDirection)}>
+                                    {recoveryDirection < 0
+                                        ? detailsLanguage === "en" ? "Previous view" : "Előző nézet"
+                                        : detailsLanguage === "en" ? "Next view" : "Következő nézet"}
+                                </button>
+                            )}
                         </div>
                     )}
                     {enteredOrbit && orbitVisible && (
@@ -11696,7 +11842,7 @@ export default function AdmiralHomepageStudio(
             {!staticRenderer &&
                 !showControls &&
                 ["opening", "approach", "connection", "orbitApproach"].includes(stage) &&
-                (heroState === "paused" || heroState === "error") && (
+                (heroState === "loading" || heroState === "paused" || heroState === "error") && (
                     <div
                         data-homepage-controls=""
                         data-homepage-recovery={
@@ -11715,22 +11861,19 @@ export default function AdmiralHomepageStudio(
                             zIndex: 3,
                         }}
                     >
-                        <button
-                            type="button"
-                            style={homepageButton}
-                            onClick={() => actions.current?.resumeHero()}
-                        >
-                            {heroState === "error"
-                                ? (detailsLanguage === "en" ? "Try again" : "Újrapróbálom")
-                                : (detailsLanguage === "en" ? "Continue" : "Folytatás")}
-                        </button>
-                        <button
-                            type="button"
-                            style={homepageButton}
-                            onClick={() => actions.current?.skip()}
-                        >
-                            {detailsLanguage === "en" ? "Skip this film" : "Animáció átugrása"}
-                        </button>
+                        {heroState !== "loading" && (
+                            <button type="button" style={homepageButton} onClick={() => actions.current?.resumeHero()}>
+                                {heroState === "error"
+                                    ? (detailsLanguage === "en" ? "Try again" : "Újrapróbálom")
+                                    : (detailsLanguage === "en" ? "Continue" : "Folytatás")}
+                            </button>
+                        )}
+                        <FlightSkipButton
+                            key={`${stage}:${heroState}`}
+                            label={detailsLanguage === "en" ? "Skip this film" : "Animáció átugrása"}
+                            delayed={heroState === "loading"}
+                            onSkip={() => actions.current?.skip()}
+                        />
                     </div>
                 )}
             {!useStudio && !fullscreen.active && detailsMode !== "off" && (
@@ -13693,6 +13836,8 @@ interface SequenceSnapshot {
     downloaded: number
     time?: number
     playing?: boolean
+    resumeOnVisible?: boolean
+    endPosterReady?: boolean
 }
 interface SequenceOptions {
     fadeExtension?: () => number
@@ -13800,6 +13945,7 @@ function createSequenceFrames(
         center = 0,
         wanted: number[] = [0],
         downloads = 0
+    let bitmapDecodeAvailable = typeof createImageBitmap === "function"
     const last = urls.length - 1
     const valid = (n: number) => n >= 0 && n <= last
     function evict() {
@@ -13816,17 +13962,53 @@ function createSequenceFrames(
             bitmaps.delete(index)
         }
     }
+    function boundedDecode<T>(
+        decode: Promise<T>,
+        timeoutMs: number,
+        onTimeout?: () => void,
+        closeLate?: (value: T) => void
+    ) {
+        return new Promise<T>((resolve, reject) => {
+            function stop() {
+                clearTimeout(timer)
+                abort.signal.removeEventListener("abort", cancel)
+            }
+            function cancel() {
+                expired = true
+                stop()
+                reject(new Error("Sequence disposed"))
+            }
+            let expired = false
+            const timer = setTimeout(() => {
+                expired = true
+                stop()
+                onTimeout?.()
+                reject(new Error("Sequence frame decoding timed out"))
+            }, timeoutMs)
+            abort.signal.addEventListener("abort", cancel, { once: true })
+            decode.then((value) => {
+                stop()
+                if (expired) closeLate?.(value)
+                else resolve(value)
+            }, (error) => {
+                stop()
+                reject(error)
+            })
+        })
+    }
     async function decode(index: number) {
         decoding.add(index)
         let bitmap: SequenceBitmap | undefined
         try {
             const blob = blobs.get(index)!
-            if (typeof createImageBitmap === "function") {
+            if (bitmapDecodeAvailable) {
                 try {
-                    const image = await createImageBitmap(blob, {
-                        resizeWidth: width,
-                        resizeQuality: "high",
-                    })
+                    const image = await boundedDecode(
+                        createImageBitmap(blob, { resizeWidth: width, resizeQuality: "high" }),
+                        3000,
+                        () => { bitmapDecodeAvailable = false },
+                        (late) => late.close()
+                    )
                     bitmap = {
                         image,
                         width: image.width,
@@ -13838,11 +14020,14 @@ function createSequenceFrames(
                 }
             }
             if (!bitmap) {
+                if (disposed) return
                 const image = new Image()
                 const objectURL = URL.createObjectURL(blob)
                 try {
                     image.src = objectURL
-                    await image.decode()
+                    await boundedDecode(image.decode(), 12000)
+                    if (!image.naturalWidth || !image.naturalHeight)
+                        throw new Error("Sequence image has no pixels")
                     bitmap = {
                         image,
                         width: image.naturalWidth,
@@ -13852,6 +14037,7 @@ function createSequenceFrames(
                         },
                     }
                 } finally {
+                    if (!bitmap) image.src = ""
                     URL.revokeObjectURL(objectURL)
                 }
             }
@@ -14048,27 +14234,35 @@ function createHomepageHeroVideo(options: {
     keepOpeningStill?: boolean
     matchedEndpoint?: "hold" | "handoff"
     canShowMatchedEndpoint?: () => boolean
+    onVisualReady?: () => void
     endPoster: string
     graphicUrl?: string
     startAtEnd: boolean
+    restoration?: SequenceSnapshot
     resumeWhenVisible?: boolean
     lastFrame: number
     fadeExtension: () => number
     onUpdate: (snapshot: SequenceSnapshot) => void
 }) {
-    const { video, poster, endLayer, graphic, url, lastFrame } = options
+    const { video, poster, endLayer, graphic, url, lastFrame, restoration } = options
     const controller = new AbortController()
     const signal = controller.signal
     const motion = matchMedia("(prefers-reduced-motion: reduce)")
     const animations = new Map<HTMLElement, Animation>()
-    let state: SequenceState = "opening"
+    let state: SequenceState = restoration?.state === "error" ? "error"
+        : restoration && (restoration.state === "paused" || document.hidden) ? "paused" : "opening"
+    let restoredProgress = restoration?.progress ?? 0
     let media = options.preparedVideo, attached: Promise<boolean> | undefined
     let mediaUrl = url
     let nativeDelivery = false, ownedSource: string | undefined
     let finishNativeWait: ((ok: boolean) => void) | undefined
+    let finishFrameCapture: ((ok: boolean) => void) | undefined
     let mediaStatus: "pending" | "ready" | "failed" = "pending"
-    let started = false, entered = false, resumeAfterVisibility = false
-    let finishing = false, finished = false, leaving = false
+    let started = false, entered = false
+    let resumeAfterVisibility = restoration?.resumeOnVisible === true ||
+        (!!restoration && restoration.state !== "paused" && restoration.state !== "error" &&
+            !!options.resumeWhenVisible && document.hidden)
+    let finishing = false, finished = false, leaving = false, finishAttempt = 0
     let frameRequest = 0, videoFrameRequest = 0, timeout = 0, holdTimer = 0, endTimer = 0, attempt = 0
     const loadLimitMs = 9000
     let lastMediaTime = 0, presentedTime = 0, nudgeTimer = 0, nudged = false
@@ -14082,7 +14276,7 @@ function createHomepageHeroVideo(options: {
     }
     const displayedTime = () => tracksPresentedFrames && (!nativeDelivery || presentedTime > 0) ? presentedTime : video.currentTime || 0
     const time = () => finished ? length() : displayedTime()
-    const progress = () => sequenceClamp(time() / length())
+    const progress = () => finished ? 1 : restoredProgress || sequenceClamp(time() / length())
     function publish() {
         if (signal.aborted) return
         options.onUpdate({
@@ -14095,6 +14289,8 @@ function createHomepageHeroVideo(options: {
             downloaded: mediaStatus === "ready" ? 1 : 0,
             time: time(),
             playing: state === "moving",
+            resumeOnVisible: resumeAfterVisibility,
+            endPosterReady: endStatus === true,
         })
     }
     // Read the in-flight opacity before interrupting a fade, e.g. a scroll during the overlay reveal.
@@ -14306,12 +14502,17 @@ function createHomepageHeroVideo(options: {
         if (entered) return
         entered = true
         if (nativeDelivery && !options.frameCanvas) preferNativeFlightVideo = true
-        void fade(video, 1, 300)
+        void fade(video, 1, 300).then(() => {
+            if (!signal.aborted && hasVisibleVideo()) options.onVisualReady?.()
+        })
         waitForPlayback()
+    }
+    function hasVisibleVideo() {
+        return entered && video.readyState >= 2 && video.style.opacity === "1"
     }
     function recordProgress() {
         const displayed = displayedTime()
-        if (!inFlight() || mediaStatus !== "ready" || (tracksPresentedFrames && !entered) || video.paused || video.seeking ||
+        if (restoredProgress || !inFlight() || mediaStatus !== "ready" || (tracksPresentedFrames && !entered) || video.paused || video.seeking ||
             displayed <= lastMediaTime + (state === "loading" ? 0.001 : 0.06)) return false
         revealPlayback()
         lastMediaTime = displayed
@@ -14369,6 +14570,39 @@ function createHomepageHeroVideo(options: {
             } else mediaFailed(error)
         })
     }
+    function seekRestoredFrame() {
+        if (!restoredProgress) return Promise.resolve(true)
+        return new Promise<boolean>(resolve => {
+            const events = ["loadedmetadata", "loadeddata", "seeked"]
+            let target: number | undefined
+            const finish = (ok: boolean) => {
+                clearTimeout(timer)
+                for (const event of events) video.removeEventListener(event, update)
+                video.removeEventListener("error", fail)
+                signal.removeEventListener("abort", fail)
+                resolve(ok)
+            }
+            const fail = () => finish(false)
+            const update = (event?: Event) => {
+                if (!Number.isFinite(video.duration) || !video.duration) return
+                if (target === undefined) {
+                    target = Math.max(0, Math.min(video.duration - .05, restoredProgress * video.duration))
+                    try { video.currentTime = target } catch { fail(); return }
+                }
+                if (video.readyState >= 2 && !video.seeking) {
+                    const aligned = Math.abs(video.currentTime - target) < (video.paused ? .05 : .12)
+                    if (aligned) presentedTime = video.currentTime
+                    if (aligned || event?.type === "seeked") finish(aligned)
+                }
+            }
+            const timer = window.setTimeout(fail, 5000)
+            for (const event of events) video.addEventListener(event, update)
+            video.addEventListener("error", fail)
+            signal.addEventListener("abort", fail, { once: true })
+            if (signal.aborted || video.error) fail()
+            else update()
+        })
+    }
     // Retain a decoded video frame while the next chapter acquires its decoder.
     // Skip and reduced-motion entry seek straight to the same final frame.
     function holdFinalFrame(canvas: HTMLCanvasElement): Promise<boolean> {
@@ -14376,6 +14610,8 @@ function createHomepageHeroVideo(options: {
         return new Promise(resolve => {
             const events = ["loadedmetadata", "loadeddata", "seeked", "canplay"]
             const done = (ok: boolean) => {
+                if (finishFrameCapture !== done) return
+                finishFrameCapture = undefined
                 clearTimeout(timer)
                 for (const event of events) video.removeEventListener(event, capture)
                 video.removeEventListener("error", fail)
@@ -14403,6 +14639,7 @@ function createHomepageHeroVideo(options: {
                 }
             }
             const timer = window.setTimeout(fail, loadLimitMs)
+            finishFrameCapture = done
             for (const event of events) video.addEventListener(event, capture)
             video.addEventListener("error", fail)
             signal.addEventListener("abort", fail, { once: true })
@@ -14410,21 +14647,26 @@ function createHomepageHeroVideo(options: {
             else capture()
         })
     }
-    async function finish(next: "arrival" | "reduced", instant = false) {
-        if (finished || finishing || signal.aborted) return
+    async function finish(next: "arrival" | "reduced", instant = false, skip = false) {
+        if (finished || (finishing && !skip) || signal.aborted) return
         finishing = true
+        const finishingVersion = ++finishAttempt
+        const superseded = () => signal.aborted || finishingVersion !== finishAttempt
         attempt++
         stopCallbacks()
         const hasVideoEndpoint = entered && video.ended && video.readyState >= 2
         video.pause()
-        // A failed or hung image must not turn a partial video frame into an arrival.
-        // Keep retry/skip available if neither endpoint is presentable.
-        const matched = !!options.matchedEndpoint && await prepareEndPoster()
-        const ready = matched || (options.frameCanvas
-            ? await holdFinalFrame(options.frameCanvas)
-            : !options.matchedEndpoint && await prepareEndPoster())
-        if (signal.aborted) return
-        if (!ready && !hasVideoEndpoint) {
+        if (skip) finishFrameCapture?.(false)
+        // Use the finished video immediately if the separate still has not decoded.
+        // An explicit skip can also advance over a pending or failed landing.
+        const stillReady = (!options.frameCanvas || !!options.matchedEndpoint) && (
+            skip || hasVideoEndpoint ? endStatus === true : await prepareEndPoster()
+        )
+        if (superseded()) return
+        const matched = !!options.matchedEndpoint && stillReady
+        const ready = stillReady || (!skip && options.frameCanvas && await holdFinalFrame(options.frameCanvas))
+        if (superseded()) return
+        if (!ready && !hasVideoEndpoint && !skip) {
             endReady = undefined
             endStatus = undefined
             finishing = false
@@ -14443,9 +14685,12 @@ function createHomepageHeroVideo(options: {
         } else if (ready && !options.frameCanvas && !options.holdVideoForHandoff) {
             await fade(endLayer, 1, instant ? 0 : 300)
         }
-        if (signal.aborted) return
+        if (superseded()) return
         if (ready && !options.holdVideoForHandoff) {
             if (options.frameCanvas) video.style.opacity = "0"
+            detachVideo()
+            options.onVisualReady?.()
+        } else if (skip && !ready && !hasVisibleVideo()) {
             detachVideo()
         }
         finished = true
@@ -14474,6 +14719,7 @@ function createHomepageHeroVideo(options: {
             presentedTime = lastMediaTime = 0
             video.style.opacity = "0"
         }
+        resumeAfterVisibility = false
         started = true
         nudged = false
         state = "loading"
@@ -14481,12 +14727,50 @@ function createHomepageHeroVideo(options: {
         beginWhenReady()
     }
     function beginWhenReady() {
-        const endpoint = prepareEndPoster()
+        void prepareEndPoster()
         const mediaReady = prepareVideo()
-        if (mediaStatus === "ready" && endStatus !== undefined) play()
+        if (restoredProgress) {
+            const version = ++attempt
+            void mediaReady.then(async ready => {
+                if (version !== attempt || !inFlight()) return
+                let restored = ready && await seekRestoredFrame()
+                if (!restored && ready && version === attempt && inFlight() && nativeDelivery) {
+                    // Some native WebKit decoders return to frame zero when seeking a paused clip.
+                    // Prime playback with the video still concealed, then seek on the running decoder.
+                    let primeTimeout = 0
+                    try {
+                        const primed = await Promise.race([
+                            video.play().then(() => true),
+                            new Promise<boolean>(resolve => {
+                                primeTimeout = window.setTimeout(() => resolve(false), 1200)
+                            }),
+                        ])
+                        if (primed) {
+                            await afterHomepagePaint(signal)
+                            if (version === attempt && inFlight()) restored = await seekRestoredFrame()
+                        }
+                    } catch {
+                        // Leave recovery available if the browser will not start the replacement video.
+                    } finally {
+                        clearTimeout(primeTimeout)
+                    }
+                }
+                if (version !== attempt || !inFlight()) return
+                if (restored) {
+                    restoredProgress = 0
+                    play()
+                } else {
+                    video.pause()
+                    state = "error"
+                    publish()
+                }
+            })
+            return
+        }
+        if (mediaStatus === "ready") play()
         else {
             const version = ++attempt
-            void Promise.all([mediaReady, endpoint]).then(([ready]) => {
+            void mediaReady.then(ready => {
                 if (version !== attempt || !inFlight()) return
                 if (ready) play()
                 else recoverFlight()
@@ -14507,7 +14791,7 @@ function createHomepageHeroVideo(options: {
         videoFrameRequest = video.requestVideoFrameCallback(frame)
     }
     video.addEventListener("playing", () => {
-        if (!inFlight() || mediaStatus !== "ready") return
+        if (restoredProgress || !inFlight() || mediaStatus !== "ready") return
         if (!tracksPresentedFrames) revealPlayback()
         trackPresentation()
         recordProgress()
@@ -14554,13 +14838,30 @@ function createHomepageHeroVideo(options: {
     // already reveals the decoded landing still without playing in reduced motion.
     if (options.startAtEnd)
         void finish(motion.matches ? "reduced" : "arrival", true)
+    else if (restoration) queueMicrotask(() => {
+        if (signal.aborted) return
+        if (state === "opening" || (resumeAfterVisibility && !document.hidden)) {
+            start()
+        } else {
+            publish()
+            if (state !== "paused" || !restoredProgress) return
+            const version = attempt
+            void prepareVideo().then(async ready => {
+                if (version !== attempt || signal.aborted || !ready) return
+                if (await seekRestoredFrame() && version === attempt && !signal.aborted) {
+                    video.style.opacity = "1"
+                    publish()
+                }
+            })
+        }
+    })
     else if (options.frameCanvas) {
         if (!options.keepOpeningStill) {
             video.addEventListener("loadeddata", () => {
                 if (!started && !finishing && !finished) video.style.opacity = "1"
             }, { signal })
         }
-        void prepareVideo()
+        prepare()
         if (options.matchedEndpoint) void prepareEndPoster()
     } else {
         poster.addEventListener("load", prepare, { signal })
@@ -14571,7 +14872,8 @@ function createHomepageHeroVideo(options: {
         start,
         reverse() {},
         showMatchedEndpoint,
-        skip: () => { void finish("arrival", true) },
+        hasVisibleVideo,
+        skip: () => { void finish("arrival", true, true) },
         async leave(onComplete: () => void) {
             if (!finished || leaving || signal.aborted) return
             leaving = true
@@ -14598,7 +14900,7 @@ function createHomepageHeroVideo(options: {
         },
         // The native element shares the poster's CSS viewport and needs no canvas resize.
         redraw() {},
-        destroy() {
+        destroy({ preserveEndLayer = false } = {}) {
             controller.abort()
             stopCallbacks()
             clearTimeout(endTimer)
@@ -14607,11 +14909,13 @@ function createHomepageHeroVideo(options: {
             animations.clear()
             video.pause()
             video.style.opacity = "0"
-            if (options.matchedEndpoint === "hold") endLayer.style.zIndex = ""
-            // The finished portrait stays as the backing layer for the next film.
-            if (!(options.matchedEndpoint === "hold" && finished && endStatus === true)) {
-                endLayer.style.opacity = "0"
-                endLayer.removeAttribute("src")
+            if (!preserveEndLayer) {
+                if (options.matchedEndpoint === "hold") endLayer.style.zIndex = ""
+                // The finished portrait stays as the backing layer for the next film.
+                if (!(options.matchedEndpoint === "hold" && finished && endStatus === true)) {
+                    endLayer.style.opacity = "0"
+                    endLayer.removeAttribute("src")
+                }
             }
             if (graphic) {
                 graphic.style.opacity = "0"
@@ -15647,6 +15951,7 @@ interface OrbitSnapshot {
     target?: number
     userPaused: boolean
     suspended: boolean
+    recovery?: { position: number; direction?: number }
     error?: string
 }
 
@@ -16005,6 +16310,7 @@ function createOrbitPlayer(options: OrbitOptions) {
     let preparationRequired: number[] = [],
         preparationFrame = startFrame,
         errorWasPaused = false
+    let recovery: OrbitSnapshot["recovery"]
     const waiters: Array<{
         indices: number[]
         token: number
@@ -16057,8 +16363,10 @@ function createOrbitPlayer(options: OrbitOptions) {
             requiredTotal: required.size,
             position,
             target: pendingMove?.target ?? settling?.target,
-            userPaused: state === "paused" && !automaticPause,
+            userPaused: (state === "paused" && !automaticPause) ||
+                (state === "error" && errorWasPaused),
             suspended,
+            ...(recovery ? { recovery } : {}),
             ...(error ? { error } : {}),
         }
     }
@@ -16122,6 +16430,8 @@ function createOrbitPlayer(options: OrbitOptions) {
             value.target,
             value.userPaused,
             suspended,
+            recovery?.position,
+            recovery?.direction,
             error,
         ].join("|")
         if (signature !== lastNotification) {
@@ -16374,7 +16684,9 @@ function createOrbitPlayer(options: OrbitOptions) {
 
     function fail(index: number) {
         endWheelFlow(performance.now())
-        if (state !== "error") errorWasPaused = state === "paused"
+        if (state !== "error") errorWasPaused = state === "paused" && !automaticPause
+        interruptDrag()
+        recovery = active && prepared ? recoveryAtCurrentPose() : undefined
         error =
             "Could not prepare orbit frame " + index + ". Retry to continue."
         state = "error"
@@ -16389,6 +16701,24 @@ function createOrbitPlayer(options: OrbitOptions) {
     }
     function framesReady(indices: number[]) {
         return indices.every((index) => frames.has(index))
+    }
+
+    function recoveryAtCurrentPose() {
+        let nearest: number | undefined
+        for (const checkpoint of checkpoints) {
+            if (!frames.has(checkpoint)) continue
+            const candidate = checkpoint + Math.round((position - checkpoint) / total) * total
+            if (nearest === undefined || Math.abs(candidate - position) < Math.abs(nearest - position))
+                nearest = candidate
+        }
+        if (nearest === undefined) return
+        const parked = nearest
+        const healthy = [-direction, direction].find((heading) => {
+            const target = nextCheckpoint(parked, heading)
+            const route = reduced() ? scrubPaintFrames(target) : indicesBetween(parked, target)
+            return failedIndex(route) === undefined
+        })
+        return { position: parked, direction: healthy }
     }
 
     function finishPreparation() {
@@ -17656,6 +17986,8 @@ function createOrbitPlayer(options: OrbitOptions) {
     }
 
     function go(heading: number) {
+        if (state === "error" &&
+            (Math.sign(heading) !== recovery?.direction || !cancelTurn())) return
         if (
             !canRun() ||
             !fullyReady() ||
@@ -17669,6 +18001,17 @@ function createOrbitPlayer(options: OrbitOptions) {
         direction = heading > 0 ? 1 : -1
         if (drag) drag.triggered = true
         startSettle(nextCheckpoint(position, direction))
+    }
+
+    function cancelTurn() {
+        if (state !== "error" || !recovery || !inputAvailable()) return false
+        const parked = recovery.position
+        recovery = undefined
+        error = undefined
+        errorWasPaused = automaticPause = false
+        interruptedScrub = false
+        arrive(parked)
+        return true
     }
 
     function setCheckpoint(index: number) {
@@ -17695,6 +18038,7 @@ function createOrbitPlayer(options: OrbitOptions) {
     function pauseInternal(automatic: boolean) {
         if (!active || destroyed || state === "error" || state === "loading")
             return
+        if (automatic && state === "paused") return
         automaticPause = automatic
         wheelGesture = null
         wheelCoasting = false
@@ -17765,9 +18109,8 @@ function createOrbitPlayer(options: OrbitOptions) {
 
     function visibilityChanged() {
         if (!active || suspended) return
-        if ((!visible || document.hidden) && state !== "paused")
-            pauseInternal(true)
-        else if (visible && !document.hidden && automaticPause) resume()
+        if (!visible || document.hidden) pauseInternal(true)
+        else if (state === "paused" && automaticPause) resume()
     }
 
     function onKeyDown(event: KeyboardEvent) {
@@ -17845,6 +18188,9 @@ function createOrbitPlayer(options: OrbitOptions) {
         if (destroyed || token !== activation) return
         active = false
         automaticPause = false
+        error = undefined
+        errorWasPaused = false
+        recovery = undefined
         wheelIntent = null
         wheelGesture = null
         wheelCoasting = false
@@ -17866,20 +18212,19 @@ function createOrbitPlayer(options: OrbitOptions) {
             Math.abs(restoration!.target! - position) > 0.0001
                 ? restoration!.target!
                 : undefined
-        const initial =
-            target === undefined
-                ? scrubPaintFrames(position)
-                : indicesBetween(position, target)
+        const initial = scrubPaintFrames(position)
         if (target === undefined) setBuffer(initial, initial)
         else {
             direction = Math.sign(target - position)
-            pendingMove = { start: position, target, indices: initial }
+            const route = reduced() ? scrubPaintFrames(target) : indicesBetween(position, target)
+            pendingMove = { start: position, target, indices: route }
             // Resume the same complete route without adding an unrelated outer
             // window to a distant jump. Adjacent moves still warm both neighbours.
             const adjacent = Math.abs(target - nextCheckpoint(position, direction)) < 0.0001
-            const wanted = adjacent ? windowIndices(target, bufferCheckpoints) : initial
-            setBuffer(wanted, initial, [
+            const wanted = adjacent ? windowIndices(target, bufferCheckpoints) : route
+            setBuffer([...new Set([...initial, ...wanted])], [...new Set([...initial, ...route])], [
                 ...initial,
+                ...route,
                 ...nearestFirst(wanted, target),
             ])
         }
@@ -17935,6 +18280,8 @@ function createOrbitPlayer(options: OrbitOptions) {
         raf = 0
         dropInspection()
         error = undefined
+        errorWasPaused = false
+        recovery = undefined
         if (releaseDecoded) {
             // The opening sequence must not share memory with an invisible orbit
             // window. Late native decodes keep their permits, then close instead
@@ -17970,7 +18317,7 @@ function createOrbitPlayer(options: OrbitOptions) {
     }
 
     async function retry() {
-        if (destroyed) return
+        if (destroyed || state !== "error") return
         dropInspection()
         const token = activation,
             wasActive = active,
@@ -17986,18 +18333,15 @@ function createOrbitPlayer(options: OrbitOptions) {
         retriedDecodes.clear()
         decodeFailed.clear()
         error = undefined
-        errorWasPaused = false
+        recovery = undefined
         if (!prepared) {
             preparePromise = null
             await prepare(preparationFrame)
         } else {
-            state = wasActive
-                ? pendingMove
-                    ? remainPaused
-                        ? "paused"
-                        : "buffering"
-                    : "paused"
-                : "loading"
+            if (wasActive) {
+                automaticPause = !remainPaused && (!visible || document.hidden)
+                state = remainPaused || automaticPause ? "paused" : "buffering"
+            } else state = "loading"
             try {
                 await waitForFrames([...required], token)
             } catch (reason) {
@@ -18009,16 +18353,7 @@ function createOrbitPlayer(options: OrbitOptions) {
             }
         }
         if (destroyed || token !== activation || !wasActive) return
-        if (remainPaused) {
-            state = "paused"
-            notify()
-        } else if (pendingMove) {
-            state = "buffering"
-            resourcesChanged()
-        } else {
-            state = "paused"
-            resume()
-        }
+        if (state === "buffering") resume()
     }
 
     fallbackImage?.addEventListener("load", () => {
@@ -18106,6 +18441,7 @@ function createOrbitPlayer(options: OrbitOptions) {
         activate,
         deactivate,
         go,
+        cancelTurn,
         setCheckpoint,
         pause: () => pauseInternal(false),
         resume,
