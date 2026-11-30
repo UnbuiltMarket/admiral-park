@@ -60,7 +60,7 @@ jobs:
           curl -fsS -o /dev/null http://127.0.0.1:8765/homepage-draft-3/
           curl -fsS -o /dev/null http://127.0.0.1:8766/homepage-draft-3/
           IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/baseline" python3 -u qa/ios-portrait/probe.py || echo "Baseline reported an error"
-          IOS_TEST_CANDIDATE=1 IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/candidate" +            IOS_FIXTURE_URL=http://127.0.0.1:8766/homepage-draft-3/ python3 -u qa/ios-portrait/probe.py
+          IOS_TEST_CANDIDATE=1 IOS_EVIDENCE_DIR="$IOS_EVIDENCE_DIR/candidate" IOS_FIXTURE_URL=http://127.0.0.1:8766/homepage-draft-3/ python3 -u qa/ios-portrait/probe.py
       - name: Save Simulator evidence
         uses: actions/upload-artifact@v4
         if: always()
