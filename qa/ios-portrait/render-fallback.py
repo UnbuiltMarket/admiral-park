@@ -1,11 +1,11 @@
 """Run native MobileSafari without WDA. Inputs use the page's own buttons and scripted scrolling."""
 import json
 import os
-import signal
 from pathlib import Path
 import subprocess
 import sys
 import time
+import threading
 
 here = Path(__file__).parent
 site = Path(sys.argv[1])
@@ -25,13 +25,32 @@ report = {"input": "Scripted page controls and scrollTo inside native iOS Mobile
 sim = os.environ["IOS_SIM_UDID"]
 names = {"opening","building","garden","orbit-ready","infographic","article-down","article-reverse-up","article-reverse-down","bottom-down","bottom-reverse-up","bottom-reverse-down"}
 def screenshot(name):
-    subprocess.run(["xcrun","simctl","io",sim,"screenshot",str(out / (name+".png"))],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
+    # CoreSimulator's display server can return much later than MobileSafari's
+    # renderer. Optional captures must never block the telemetry or native inputs.
+    def capture():
+        owned=False
+        try:
+            owned=capture_lock.acquire(timeout=1.5)
+            if not owned or stop_capture.is_set(): return
+            subprocess.run(["xcrun","simctl","io",sim,"screenshot",str(out / (name+".png"))],
+                check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=40)
+        except (OSError,subprocess.SubprocessError):
+            print("Optional native screen capture delayed",name,flush=True)
+        finally:
+            if owned: capture_lock.release()
+            (site/("qa-done-"+name+".txt")).write_text("done")
+    thread=threading.Thread(target=capture,daemon=True)
+    thread.start()
+    return thread
+capture_lock=threading.Lock()
+stop_capture=threading.Event()
+def save():
+    (out/"geometry.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 server = subprocess.Popen([sys.executable, str(here/"serve.py"), str(site), "8766", str(recordfile)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-recorder = None
 try:
     time.sleep(.5)
     subprocess.run(["xcrun","simctl","openurl",sim,"http://127.0.0.1:8766/?qa-render=1"],check=True,timeout=40)
-    end = time.monotonic()+240
+    end = time.monotonic()+535
     offset=0
     finished=False
     while time.monotonic()<end and not finished:
@@ -46,17 +65,21 @@ try:
                 msg=json.loads(line)
                 event,name=msg.get("event"),msg.get("name")
                 if event=="native-drag" and name in ("up","down") and helper.is_file():
-                    command=subprocess.run([str(helper),name],timeout=8,check=False)
-                    if command.returncode:
-                        print("Simulator window drag unavailable, diagnostic", command.returncode,flush=True)
+                    def drag(direction):
+                        try:
+                            command=subprocess.run([str(helper),direction],timeout=8,check=False)
+                            if command.returncode: print("Simulator window drag unavailable, diagnostic",command.returncode,flush=True)
+                        except (OSError,subprocess.SubprocessError):
+                            print("Simulator window drag timed out",flush=True)
+                    threading.Thread(target=drag,args=(name,),daemon=True).start()
                 if event=="sequence-three-playing":
                     screenshot("seq03-native-video-frame")
                 if event=="render-state" and name in names:
                     report["steps"][name]=msg["state"]
-                    if name=="opening":
-                        recorder=subprocess.Popen(["xcrun","simctl","io",sim,"recordVideo","--codec=h264","--force",str(out/"native-safari-journey.mp4")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                    screenshot(name)
                     print("MobileSafari",name,"y=",msg["state"]["scrollY"],"seam=",msg["state"]["gap"],flush=True)
+                    save()
+                    if name in ("orbit-ready","infographic","article-reverse-up","bottom-reverse-up"):
+                        screenshot(name)
                 if event=="render-failed":
                     report["stoppedAt"]={"name":name,"reason":msg.get("state")}
                     raise RuntimeError("Scripted rendering stopped at "+str(name))
@@ -87,8 +110,7 @@ try:
     assert steps["bottom-reverse-up"]["scrollY"]<steps["bottom-down"]["scrollY"], "Foot reversal did not move"
 finally:
     server.terminate()
-    if recorder is not None and recorder.poll() is None:
-        recorder.send_signal(signal.SIGINT)
-        try: recorder.wait(timeout=12)
-        except subprocess.TimeoutExpired: recorder.terminate()
-    (out/"geometry.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+    save()
+    # Allow a final already-requested display capture, after persisting all metrics.
+    time.sleep(6)
+    stop_capture.set()

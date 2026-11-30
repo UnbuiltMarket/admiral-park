@@ -31,6 +31,12 @@
     }
     const snapshot = async name => {
         await send("render-state", name, {...sampleLayout(),inputs:[...inputs]})
+        if (typeof tryNativeDrag !== "undefined" && ["orbit-ready","infographic","article-reverse-up","bottom-reverse-up"].includes(name)) {
+            for(let n=0;n<14;n++) {
+                if ((await fetch("/qa-done-"+name+".txt",{cache:"no-store"})).ok) break
+                await sleep(320)
+            }
+        }
         await sleep(950)
     }
     let step = "guest-form"
