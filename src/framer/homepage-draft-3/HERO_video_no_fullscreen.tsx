@@ -508,6 +508,7 @@ const ORBIT_CHECKPOINT_ASSETS = "https://raw.githubusercontent.com/UnbuiltMarket
 const HOMEPAGE_CONNECTION_VERSION = "426c29f22325"
 const ORBIT_INTERACTION_ASSETS = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/f59c616abb28bf6b24a4481137d992ea2ee1e1df/assets/orbit-interaction-v1"
 const ORBIT_RENDER_ASSETS = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/a3ff5a346f501a0d2af5b4466c2d2f95b30a3fb0/assets"
+const ORBIT_PHONE_RENDER_ASSETS = "https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/0dbbef2ff42401969616b7f2d93522f7ed133c14/assets"
 const ORBIT_WEBP_BASE = ORBIT_RENDER_ASSETS + "/orbit-compat-v06"
 // A local 2 × 2 AVIF tests the browser's actual image decoder once per page.
 const avifProbe = "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAJgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAgAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAALm1kYXQSAAoIGAA2iAhoNCAyGBlHh4Yhh5555oAAAJBAyRxhRF5fXE5pgA=="
@@ -8201,10 +8202,17 @@ export default function AdmiralHomepageStudio(
         () => [heroEndPoster, ...connectionUrls],
         [heroEndPoster, connectionUrls]
     )
+    const [mobilePresentation, setMobilePresentation] = React.useState(false)
     const orbitUrls = React.useMemo(() => {
         if (!useGitHubAssets) return homepageUrls(orbitBaseUrl, HOMEPAGE_ORBIT_NAMES)
+        if (mobilePresentation) {
+            const folder = useWebp ? "orbit-compat-v06" : "orbit-v06"
+            const format = useWebp ? "webp" : "avif"
+            return HOMEPAGE_ORBIT_MOVEMENT.map((_, frame) =>
+                `${ORBIT_PHONE_RENDER_ASSETS}/${folder}/movement-phone/${String(frame).padStart(4, "0")}.${format}`)
+        }
         return useWebp ? HOMEPAGE_ORBIT_MOVEMENT.map((_, frame) => orbitWebpFrame("movement", frame)) : HOMEPAGE_ORBIT_MOVEMENT
-    }, [useGitHubAssets, useWebp, orbitBaseUrl])
+    }, [useGitHubAssets, useWebp, orbitBaseUrl, mobilePresentation])
     const defaultCheckpointUrls = React.useMemo(() => {
         const folder = useWebp ? "orbit-compat-v06" : "orbit-v06"
         const extension = useWebp ? "webp" : "avif"
@@ -8318,10 +8326,11 @@ export default function AdmiralHomepageStudio(
     const [hostAligned, setHostAligned] = React.useState(false)
     const [journeyInputReady, setJourneyInputReady] = React.useState(false)
     const [hostRendered, setHostRendered] = React.useState(false)
-    // Keep the camera and its buffers while the visitor scrolls below it.
-    const hostActive = hostVisible || (hostRendered && stage === "orbit")
+    // Keep the camera, including its retry control, when the visitor reads below it.
+    const orbitEntryFailed = stage === "handoff" && orbitInfo.state === "error"
+    const hostActive = hostVisible || (hostRendered && (stage === "orbit" || orbitEntryFailed))
+    const releaseTourPin = React.useRef<(() => void) | null>(null)
     const [detailsHeight, setDetailsHeight] = React.useState(140)
-    const [mobilePresentation, setMobilePresentation] = React.useState(false)
     const [maskFailed, setMaskFailed] = React.useState(false)
     const useStudio =
         (orbitLayout === "studio" ||
@@ -9008,7 +9017,7 @@ export default function AdmiralHomepageStudio(
     const story = React.useRef(storySettings)
     story.current = storySettings
 
-    React.useEffect(() => {
+    useHomepageLayoutEffect(() => {
         const root = rootRef.current
         if (!root) return
         const coarse = window.matchMedia("(pointer: coarse)")
@@ -9187,8 +9196,14 @@ export default function AdmiralHomepageStudio(
         const root = rootRef.current
         if (staticRenderer || !root || !hostVisible || !journeyInputReady) return
         if (fullscreen.active || (hostAligned && homepageTourAligned(root.getBoundingClientRect()) &&
-            (stage !== "orbit" || !useStudio)))
-            return pinHomepagePage()
+            (stage !== "orbit" || !useStudio))) {
+            const release = pinHomepagePage()
+            releaseTourPin.current = release
+            return () => {
+                releaseTourPin.current = null
+                release()
+            }
+        }
     }, [staticRenderer, hostVisible, hostAligned, journeyInputReady, stage, useStudio, fullscreen.active])
 
     React.useEffect(() => {
@@ -9400,7 +9415,7 @@ export default function AdmiralHomepageStudio(
                   }
                 : null
         }
-        function publish() {
+        function publish(notifyOverlays = true) {
             const flightFocal = portraitMedia && activeSequence !== "SEQ_03" ? 50 : portraitFlight && heroVideoUrl
                 ? Math.max(0, Math.min(100, focalX + homepagePortraitFocalOffset(activeSequence, heroSnapshot.progress)))
                 : focalX
@@ -9427,7 +9442,7 @@ export default function AdmiralHomepageStudio(
                     currentStage === "approach" ||
                     currentStage === "building",
             })
-            notifyHomepage()
+            if (notifyOverlays) notifyHomepage()
         }
         const flightMedia = heroRoot.querySelector<HTMLElement>("[data-flight-media]")
         const flightShade = root.querySelector<HTMLElement>("[data-flight-shade]")
@@ -10010,6 +10025,7 @@ export default function AdmiralHomepageStudio(
                 gardenIntroShown = false
             const onConnectionUpdate = (snapshot: SequenceSnapshot) => {
                 if (disposed || generation !== heroGeneration) return
+                const stateChanged = snapshot.state !== heroSnapshot.state
                 updateStoryDeparture(snapshot)
                 const duration = connectionVideo?.duration
                 if (gardenIntroShown && snapshot.state === "error") {
@@ -10039,7 +10055,9 @@ export default function AdmiralHomepageStudio(
                         root!.setAttribute("data-orbit-prepaint","")
                     void orbit.prepare(connectionVideoUrl ? 0 : undefined).catch(() => {})
                 }
-                publish()
+                // The building overlay runs its own exit fade. Only playback state changes
+                // affect the Framer overlays during this film; the portrait story uses every tick.
+                publish(!connectionVideoUrl || stateChanged)
                 if (connectionVideoUrl && (snapshot.state === "arrival" || snapshot.state === "reduced")) {
                     if (snapshot.endPosterReady !== false) changePoster(connectionEndPoster)
                     if (snapshot.state === "arrival") warmNextFilm(approachFlight)
@@ -10304,7 +10322,8 @@ export default function AdmiralHomepageStudio(
         window.addEventListener(
             "click",
             (event) => {
-                if (staticRenderer || (!isVisible() && currentStage !== "orbit")) return
+                if (staticRenderer || (!isVisible() && currentStage !== "orbit" &&
+                    !(currentStage === "handoff" && orbitSnapshot.state === "error"))) return
                 const destination = homepageJourneyLink(event)
                 if (!destination) return
                 const showOrbit = destination.hash.toLowerCase() === homepageOrbitHash
@@ -11161,6 +11180,25 @@ export default function AdmiralHomepageStudio(
         if (paused) player?.resume()
         player?.go(heading)
     }
+    function continueToPage() {
+        const root = rootRef.current
+        if (!orbitEntryFailed || !root) return
+        // Release this component's scroll lock before measuring the document.
+        // The failed camera stays available if the visitor returns to retry it.
+        releaseTourPin.current?.()
+        const article = Array.from(document.querySelectorAll<HTMLElement>('#helyszin, [data-framer-name="helyszin"]'))
+            .find(section => section.getClientRects().length > 0)
+        if (article) {
+            if (!article.hasAttribute("tabindex")) {
+                article.tabIndex = -1
+                article.addEventListener("blur", () => article.removeAttribute("tabindex"), { once: true })
+            }
+            article.focus({ preventScroll: true })
+            article.scrollIntoView({ block: "start", behavior: "instant" })
+        } else {
+            window.scrollBy({ top: root.getBoundingClientRect().bottom, behavior: "instant" })
+        }
+    }
     const frameRadius = "var(--admiral-studio-corners, 0px)"
     const imageClip =
         `inset(var(--admiral-image-y, 0px) var(--admiral-image-right, 0px) var(--admiral-image-cut, 0px) var(--admiral-image-x, 0px) round ${frameRadius})`
@@ -11483,6 +11521,11 @@ export default function AdmiralHomepageStudio(
                                 onClick={() => void (rootRef.current as (HTMLElement & { retryOrbit?: () => Promise<void> }) | null)?.retryOrbit?.()}>
                                 {detailsLanguage === "en" ? "Retry orbit" : "3D nézet újrapróbálása"}
                             </button>
+                            {orbitEntryFailed && (
+                                <button type="button" style={homepageButton} data-orbit-continue-to-page="" onClick={continueToPage}>
+                                    {detailsLanguage === "en" ? "Continue to page" : "Tovább az oldalra"}
+                                </button>
+                            )}
                             {orbitInfo.recovery && (
                                 <button type="button" style={homepageButton}
                                     onClick={() => actions.current?.orbit?.cancelTurn()}>

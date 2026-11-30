@@ -40,7 +40,7 @@ async function mountFixture(page) {
         <body><nav id="fixture-nav" aria-label="Admiral Park"></nav>
         <main><div><section id="fixture-stage" data-framer-name="Hero Orbit Stage">
         <div data-admiral-homepage data-homepage-stage="opening"><img data-ssr-poster src="/${openingPoster}" alt="Admiral Park"></div>
-        </section></div><article id="fixture-article"><h1>A környék fejlesztése</h1></article></main></body></html>`
+        </section></div><article id="fixture-article" data-framer-name="helyszin"><h1>A környék fejlesztése</h1></article></main></body></html>`
     await page.route(fixtureUrl, route => route.fulfill({ contentType: "text/html", body: markup }))
     const assets = /https?:\/\/(?:homepage\.test|raw\.githubusercontent\.com|cdn\.jsdelivr\.net)\/.*(?:assets|data)\//
     await page.route(assets, route => {
@@ -187,10 +187,33 @@ async function swipe(page, { dx, dy }) {
     assert.equal(prevented, true, "The touch handler consumes the camera gesture before native scrolling")
 }
 
+async function checkFailedOrbitEntry(page) {
+    await mountFixture(page)
+    const entryImages = /\/(?:movement(?:-phone)?|checkpoints)\/0000\.(?:avif|webp)(?:\?|$)/
+    await page.route(entryImages, route => route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }))
+    await page.locator(hero).first().waitFor()
+    await page.evaluate(() => { scrollTo({ top: 0, behavior: "instant" }); location.hash = "orbit" })
+    const escape = page.locator("[data-orbit-continue-to-page]:visible")
+    await escape.waitFor()
+    await escape.tap()
+    const article = page.locator("#fixture-article")
+    assert.ok(await article.evaluate(el => Math.abs(el.getBoundingClientRect().top) <= 2 &&
+        document.activeElement === el && getComputedStyle(document.body).position !== "fixed"),
+        "Continue releases the tour and moves focus and the viewport to the article")
+    await page.evaluate(() => window.scrollBy({ top: 250, behavior: "instant" }))
+    assert.ok(await article.evaluate(el => el.getBoundingClientRect().top < -200), "The article can scroll past the failed entrance")
+    await page.unroute(entryImages)
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
+    await page.locator("[data-orbit-recovery]:visible").getByRole("button", { name: /újrapróbálása/i }).tap()
+    await page.locator(`${hero}[data-homepage-stage="orbit"][data-orbit-state="checkpoint"]`).first().waitFor()
+    assert.equal(await escape.count(), 0, "A successful retry dismisses the entrance recovery controls")
+}
+
 const browser = engine === "webkit" ? await webkit.launch() :
     await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {})
 try {
-    const page = await browser.newPage({ ...devices["iPhone 13"], viewport, reducedMotion: "reduce", serviceWorkers: "block" })
+    const context = await browser.newContext({ ...devices["iPhone 13"], viewport, reducedMotion: "reduce", serviceWorkers: "block" })
+    const page = await context.newPage()
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
     if (liveUrl) await openPreview(page)
@@ -219,6 +242,11 @@ try {
         .some(root => root.getBoundingClientRect().width > 0 && root.dataset.orbitFrame !== frame), entered.frame)
     const turned = await state(page)
     assert.equal(turned.scroll, entered.scroll, "A sideways turn rotates Orbit without scrolling the article")
+    const movementPaths = await page.evaluate(() => performance.getEntriesByType("resource")
+        .map(entry => new URL(entry.name).pathname)
+        .filter(path => /\/orbit-(?:compat-)?v06\/movement(?:-phone)?\/\d{4}\.(?:webp|avif)$/.test(path)))
+    assert.ok(movementPaths.length && movementPaths.every(path => path.includes("/movement-phone/")),
+        "Portrait phones request the small movement assets throughout the turn")
 
     await swipe(page, { dx: 0, dy: -28 })
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -250,6 +278,10 @@ try {
     const returned = await state(page)
     assert.ok(returned.cardBottom <= returned.bottom && returned.bottom - returned.cardBottom < 40,
         "The card fits above the safe-area inset when Orbit becomes active again")
+    if (!liveUrl) {
+        const failed = await context.newPage()
+        try { await checkFailedOrbitEntry(failed) } finally { await failed.close() }
+    }
     assert.deepEqual(errors, [])
-    console.log(`${engine} ${browser.version()} passed phone cue framing, Orbit turn and deliberate swipe exit.`)
+    console.log(`${engine} ${browser.version()} passed phone framing, movement assets, Orbit turn and article exit.`)
 } finally { await browser.close() }
