@@ -9120,7 +9120,7 @@ export default function AdmiralHomepageStudio(
             if (frame === null) frame = requestAnimationFrame(update)
         }
         const resize = new ResizeObserver(schedule),
-            intersection = new IntersectionObserver(schedule)
+            intersection = new IntersectionObserver(schedule, { threshold: homepageVisibilityThresholds })
         const mutations = new MutationObserver((records) => {
             let changed = false
             for (const record of records) {
@@ -16137,6 +16137,10 @@ const orbitClamp = (value: number, minimum: number, maximum: number) =>
 const orbitModulo = (value: number, size: number) =>
     ((value % size) + size) % size
 
+// The article starts exactly at the tour's lower edge. At threshold zero an
+// edge-touch can be the last notification, even as the visitor scrolls fully back.
+const homepageVisibilityThresholds = [0, 0.001]
+
 // Touch picking and camera navigation share one tolerance in scene coordinates.
 const ORBIT_TOUCH_GESTURE_THRESHOLD = 12
 const ORBIT_CAMERA_EXIT_DISTANCE = 56
@@ -18527,13 +18531,14 @@ function createOrbitPlayer(options: OrbitOptions) {
     const intersectionObserver =
         typeof IntersectionObserver === "function"
             ? new IntersectionObserver((entries) => {
-                  const entry = entries.find((value) => value.target === root)
+                  // This observer tracks only root. Use its most recent crossing.
+                  const entry = entries[entries.length - 1]
                   if (entry) {
                       visible =
                           entry.isIntersecting && entry.intersectionRatio > 0
                       visibilityChanged()
                   }
-              })
+              }, { threshold: homepageVisibilityThresholds })
             : null
     intersectionObserver?.observe(root)
     const resize = () => {

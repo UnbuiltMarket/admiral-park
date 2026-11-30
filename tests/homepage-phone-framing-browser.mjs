@@ -203,6 +203,12 @@ async function checkFailedOrbitEntry(page) {
     await page.evaluate(() => window.scrollBy({ top: 250, behavior: "instant" }))
     assert.ok(await article.evaluate(el => el.getBoundingClientRect().top < -200), "The article can scroll past the failed entrance")
     await page.unroute(entryImages)
+    // A native return can pause with the hero's bottom exactly at the viewport top.
+    // Let observers deliver that zero-area edge before scrolling into the camera.
+    await article.evaluate(async el => {
+        el.scrollIntoView({ block: "start", behavior: "instant" })
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
     await page.locator("[data-orbit-recovery]:visible").getByRole("button", { name: /újrapróbálása/i }).tap()
     await page.locator(`${hero}[data-homepage-stage="orbit"][data-orbit-state="checkpoint"]`).first().waitFor()

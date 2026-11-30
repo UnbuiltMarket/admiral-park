@@ -9,7 +9,8 @@ const source = await readFile(new URL('../src/framer/homepage-draft-3/HERO_video
 const engine = source.slice(source.indexOf('const orbitClamp ='), source.indexOf('interface OrbitMaskRect'));
 const script = new Script(compileTS(engine, 'orbit-engine.ts') + '\ncreateOrbitPlayer');
 
-function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas = false, desktopPointer = false } = {}) {
+function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas = false, desktopPointer = false,
+    observeViewport = false } = {}) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const root = new EventTarget(), attributes = new Set(), contextOptions = [];
     const poster = Object.assign(new EventTarget(), {
@@ -37,6 +38,15 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
     const doc = Object.assign(new EventTarget(), { createElement: canvas, elementsFromPoint: () => [], hidden: false });
     const callbacks = new Map(), held = [], lateClosed = [], fetches = [];
     let time = 0, id = 0, triedBitmaps = 0, htmlDecodes = 0;
+    let observer, lastIntersection;
+    class ViewportObserver {
+        constructor(callback, { threshold = 0 } = {}) {
+            this.callback = callback;
+            this.thresholds = Array.isArray(threshold) ? threshold : [threshold];
+        }
+        observe(target) { assert.equal(target, root); observer = this; }
+        disconnect() {}
+    }
     const release = () => {
         blocked = undefined;
         corrupt = undefined;
@@ -45,6 +55,7 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
     };
     const createPlayer = script.runInNewContext({
         window: win, document: doc, AbortController, Event, Element: EventTarget, setTimeout, clearTimeout,
+        IntersectionObserver: observeViewport ? ViewportObserver : undefined,
         performance: { now: () => time },
         requestAnimationFrame: cb => { callbacks.set(++id, cb); return id; },
         cancelAnimationFrame: key => callbacks.delete(key),
@@ -80,6 +91,19 @@ function fixture(t, { blocked, corrupt, hangingBitmap = false, unreadableCanvas 
         setHidden(hidden) {
             doc.hidden = hidden;
             doc.dispatchEvent(new Event('visibilitychange'));
+        },
+        sendViewportObservations(...ratios) {
+            // null is offscreen; zero is exactly touching the viewport edge.
+            // Browsers queue entries only when the flag or threshold index changes.
+            const entries = [];
+            for (const ratio of ratios) {
+                const isIntersecting = ratio !== null, intersectionRatio = ratio ?? 0;
+                const index = observer.thresholds.filter(value => value <= intersectionRatio).length;
+                if (!lastIntersection || isIntersecting !== lastIntersection.isIntersecting || index !== lastIntersection.index)
+                    entries.push({ target: root, isIntersecting, intersectionRatio, boundingClientRect: root.getBoundingClientRect() });
+                lastIntersection = { isIntersecting, index };
+            }
+            if (entries.length) observer.callback(entries, observer);
         },
         get triedBitmaps() { return triedBitmaps; }, get htmlDecodes() { return htmlDecodes; },
         pointer(type, clientX) {
@@ -368,4 +392,33 @@ test('a corrupt entry image has no usable camera to cancel to', async t => {
     assert.equal(f.player.snapshot().state, 'error');
     assert.equal(f.player.snapshot().recovery, undefined);
     assert.equal(f.player.cancelTurn(), false);
+});
+
+test('retrying a failed entry after returning across the exact article edge unlocks the camera', async t => {
+    const f = fixture(t, { corrupt: 0, observeViewport: true });
+    f.sendViewportObservations(1);
+    await assert.rejects(f.player.activate(0), /Could not prepare orbit frame 0/);
+    f.sendViewportObservations(null);
+    f.sendViewportObservations(0);
+    f.sendViewportObservations(1);
+    f.release();
+    await f.player.retry();
+    await f.player.activate(0);
+    assert.equal(f.player.snapshot().state, 'checkpoint');
+    assert.equal(f.player.snapshot().checkpoint, 0);
+});
+
+test('a queued exit and return apply the newest observation while preserving a manual pause', async t => {
+    const f = fixture(t, { observeViewport: true });
+    f.sendViewportObservations(1);
+    await f.player.activate(105);
+    f.sendViewportObservations(null, 1);
+    assert.equal(f.player.snapshot().state, 'checkpoint');
+    assert.equal(f.player.snapshot().frame, 105);
+    f.player.pause();
+    f.sendViewportObservations(null);
+    f.sendViewportObservations(0);
+    f.sendViewportObservations(1);
+    assert.equal(f.player.snapshot().state, 'paused');
+    assert.equal(f.player.snapshot().userPaused, true);
 });
