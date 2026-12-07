@@ -168,6 +168,7 @@ const parkingStyles = `
 [data-parking-plan] .pp-zoom {display:flex;flex-wrap:wrap;gap:5px}
 [data-parking-plan] .pp-outdoor .pp-controls {margin-block:0 12px}
 [data-parking-plan] .pp-outdoor .pp-load {border-radius:8px}
+[data-parking-plan] .pp-outdoor .pp-values dd {white-space:nowrap}
 [data-parking-plan] .pp-outdoor .pp-contact {margin-top:14px}
 [data-parking-plan] .pp-event {display:flex;align-items:center;justify-content:space-between;gap:8px;background:#eef4f7;color:var(--ink);padding:8px 12px;font-size:13px}
 [data-parking-plan] .pp-event button {min-height:32px;padding:4px 9px}
