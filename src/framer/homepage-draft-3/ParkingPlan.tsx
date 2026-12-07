@@ -1,3 +1,6 @@
+// @ts-ignore -- Framer resolves project-local code files by name.
+import { mountOutdoorParking } from "./OutdoorParkingPlan.tsx"
+
 type Zone = "A" | "B" | "C"
 type View = "overview" | Zone
 type Status = "available" | "under_negotiation" | "sold"
@@ -125,6 +128,9 @@ const parkingStyles = `
 [data-parking-plan] button:hover, [data-parking-plan] select:hover {border-color:var(--blue)}
 [data-parking-plan] :is(button,input,select,a):focus-visible {outline:3px solid #1674aa;outline-offset:2px}
 [data-parking-plan] [data-parking-back] {background:transparent}
+[data-parking-plan] .pp-levels {display:inline-flex;max-width:100%;margin:0 0 14px;padding:3px;gap:3px;border:1px solid var(--rule);border-radius:11px;background:#eef4f6}
+[data-parking-plan] .pp-levels button {background:transparent;border-color:transparent;min-height:40px}
+[data-parking-plan] .pp-levels button[aria-pressed=true], [data-parking-plan] .pp-zoom button[aria-pressed=true] {background:var(--blue);color:white;border-color:var(--blue)}
 [data-parking-plan] .pp-filters {display:flex;align-items:end;gap:12px 25px;flex-wrap:wrap;padding:13px 17px 15px;border:1px solid #cbd9df;border-radius:12px;background:#eef4f6;margin-bottom:14px}
 [data-parking-plan] .pp-filters fieldset {border:0;padding:0;margin:0;min-width:0}
 [data-parking-plan] .pp-filters legend {font:600 12px/1.35 Montserrat,Arial,sans-serif;color:var(--dim);margin:0 0 6px;padding:0}
@@ -157,6 +163,12 @@ const parkingStyles = `
 [data-parking-plan] .pp-bay[aria-pressed=true] rect, [data-parking-plan] .pp-bay[data-pointed] rect, [data-parking-plan] .pp-bay:focus-visible rect {stroke:#075888;stroke-width:2.5;fill:#80c4e5;fill-opacity:.75}
 [data-parking-plan] .pp-bay text {font:700 29px Montserrat,Arial,sans-serif;fill:#123749;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#fff;stroke-width:2.2px;stroke-linejoin:round;pointer-events:none}
 [data-parking-plan] .pp-bay[data-parking-match=false] {opacity:.20;pointer-events:none;cursor:default}
+[data-parking-plan] .pp-outdoor-space polygon {stroke:#2e6575;stroke-width:1.3;fill:#5993a3;fill-opacity:.46;vector-effect:non-scaling-stroke}
+[data-parking-plan] .pp-outdoor-space:is([aria-pressed=true],[data-pointed],:focus-visible) polygon {stroke:#075888;stroke-width:2.5;fill:#80c4e5;fill-opacity:.85}
+[data-parking-plan] .pp-zoom {display:flex;flex-wrap:wrap;gap:5px}
+[data-parking-plan] .pp-outdoor .pp-controls {margin-block:0 12px}
+[data-parking-plan] .pp-outdoor .pp-load {border-radius:8px}
+[data-parking-plan] .pp-outdoor .pp-contact {margin-top:14px}
 [data-parking-plan] .pp-event {display:flex;align-items:center;justify-content:space-between;gap:8px;background:#eef4f7;color:var(--ink);padding:8px 12px;font-size:13px}
 [data-parking-plan] .pp-event button {min-height:32px;padding:4px 9px}
 [data-parking-plan] .pp-img-event {position:absolute;inset:8px auto auto 8px;z-index:1;max-width:calc(100% - 16px);border:1px solid var(--rule);border-radius:8px;pointer-events:none}
@@ -238,9 +250,14 @@ export function mountParkingPlan(panel: HTMLElement, options: Options): void {
     const win = doc.defaultView || window
     const root = doc.createElement("section")
     root.dataset.parkingPlan = ""
-    root.setAttribute("aria-label", "Mélygarázs parkolóhelyei")
+    root.setAttribute("aria-label", "Parkolóhelyek")
     root.innerHTML = `
-      <header class="pp-head"><h2 tabindex="-1" data-parking-heading>Mélygarázs</h2><button type="button" data-parking-back>← Vissza a listához</button></header>
+      <header class="pp-head"><h2 tabindex="-1" data-parking-heading>Parkolók</h2><button type="button" data-parking-back>← Vissza a listához</button></header>
+      <div class="pp-levels" role="group" aria-label="Parkolóalaprajz">
+        <button type="button" data-parking-level="underground" aria-pressed="true">Mélygarázs</button>
+        <button type="button" data-parking-level="outdoor" aria-pressed="false">Felszíni parkolók</button>
+      </div>
+      <section data-parking-panel="underground" aria-label="Mélygarázs">
       <div class="pp-filters" role="group" aria-label="Parkolóhelyek szűrése">
         <fieldset><legend>Kategória</legend><div class="pp-category-options"></div></fieldset>
         <fieldset class="pp-range"><legend>Terület (m²)</legend><div class="pp-range-inputs">
@@ -271,7 +288,8 @@ export function mountParkingPlan(panel: HTMLElement, options: Options): void {
             <a class="pp-contact">Érdeklődöm</a>
           </div>
         </aside>
-      </div><div class="pp-event pp-data-event" role="status" hidden><span></span><button type="button">Újrapróbálás</button></div>`
+      </div><div class="pp-event pp-data-event" role="status" hidden><span></span><button type="button">Újrapróbálás</button></div>
+      </section><section class="pp-outdoor" data-parking-panel="outdoor" aria-label="Felszíni parkolók" hidden></section>`
     const style = doc.createElement("style")
     style.textContent = parkingStyles
     root.prepend(style)
@@ -609,6 +627,22 @@ export function mountParkingPlan(panel: HTMLElement, options: Options): void {
         }
     }, { signal })
     find("[data-parking-back]").addEventListener("click", options.onBack, { signal })
+    const levelButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-parking-level]"))
+    const underground = find<HTMLElement>('[data-parking-panel="underground"]')
+    const outdoor = find<HTMLElement>('[data-parking-panel="outdoor"]')
+    for (const button of levelButtons) {
+        button.addEventListener("click", () => {
+            if (button.getAttribute("aria-pressed") === "true") return
+            const showOutdoor = button.dataset.parkingLevel === "outdoor"
+            for (const item of levelButtons) item.setAttribute("aria-pressed", String(item === button))
+            underground.hidden = showOutdoor
+            outdoor.hidden = !showOutdoor
+            if (showOutdoor) {
+                point(null)
+                mountOutdoorParking(outdoor, options)
+            } else layout(true)
+        }, { signal })
+    }
     dataRetry.addEventListener("click", () => { void loadInventory() }, { signal })
     image.addEventListener("load", () => { imageEvent.hidden = true }, { signal })
     image.addEventListener("error", () => {
