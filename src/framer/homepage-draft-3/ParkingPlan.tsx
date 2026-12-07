@@ -135,10 +135,12 @@ const parkingStyles = `
 [data-parking-plan] .pp-bay text {font:700 29px Montserrat,Arial,sans-serif;fill:#123749;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#fff;stroke-width:2.2px;stroke-linejoin:round;pointer-events:none}
 [data-parking-plan] .pp-event {display:flex;align-items:center;justify-content:space-between;gap:8px;background:#eef4f7;color:var(--ink);padding:8px 12px;font-size:13px}
 [data-parking-plan] .pp-event button {min-height:32px;padding:4px 9px}
+[data-parking-plan] .pp-img-event {position:absolute;inset:8px auto auto 8px;z-index:1;max-width:calc(100% - 16px);border:1px solid var(--rule);border-radius:8px;pointer-events:none}
+[data-parking-plan] .pp-img-event button {pointer-events:auto}
 [data-parking-plan] .pp-details {background:#f2f6f7;border:1px solid var(--rule);border-radius:12px;padding:18px;min-width:0}
-[data-parking-plan] .pp-details h3 {font:650 clamp(20px,2.1vw,27px)/1.2 Montserrat,Arial,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:0}
+[data-parking-plan] .pp-details h3 {font:600 clamp(20px,2.1vw,27px)/1.2 Montserrat,Arial,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:0}
 [data-parking-plan] .pp-details p {margin:10px 0 0;font:500 14px/1.5 Montserrat,Arial,sans-serif;color:var(--dim)}
-[data-parking-plan] .pp-status {display:inline-flex;align-items:center;gap:7px;margin:9px 0 4px;font-size:13px;font-weight:650}
+[data-parking-plan] .pp-status {display:inline-flex;align-items:center;gap:7px;margin:9px 0 4px;font-size:13px;font-weight:600}
 [data-parking-plan] .pp-status::before, [data-parking-plan] .pp-key i {content:"";display:inline-block;width:10px;height:10px;flex:none;border-radius:50%;background:var(--bay-color)}
 [data-parking-plan] .pp-values {margin:11px 0 14px}
 [data-parking-plan] .pp-values div {display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-top:1px solid var(--rule);padding:9px 0}
