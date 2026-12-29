@@ -78,7 +78,7 @@ try{
   wheel();await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',40000);
   await send('entry',sample());await send('films',films);
   await send('video',videoEvents.slice(-25));
-  const turns=[],timing=[];
+  const turns=[],timing=[],viewer=root(),orbit=viewer.dataset;
   let metrics;
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(...args){
@@ -95,12 +95,15 @@ try{
   for(let n=1;n<=8;n++){
     const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
     const t=performance.now(),start=info().orbitFrame;
-    const startPaint=info().orbitFrameFrom,ready=+info().orbitBuffered;
-    let firstMove=0,loader=false,painted=0;
+    const startPaint=orbit.orbitFrameFrom,ready=+orbit.orbitBuffered;
+    let firstMove=0,loader=false,painted=null,angles=0,second=null;
     const observer=new MutationObserver(()=>{
-      if(!painted&&info().orbitFrameFrom!==startPaint)painted=Math.round(performance.now()-t);
+      if(orbit.orbitFrameFrom===startPaint)return;
+      ++angles;
+      if(painted===null)painted=Math.round(performance.now()-t);
+      else if(second===null)second=Math.round(performance.now()-t);
     });
-    observer.observe(root(),{attributes:true,attributeFilter:['data-orbit-frame-from']});
+    observer.observe(viewer,{attributes:true,attributeFilter:['data-orbit-frame-from']});
     const meter=setInterval(()=>{
       if(!firstMove&&info().orbitFrame!==start)firstMove=Math.round(performance.now()-t);
       if(root()?.querySelector('[data-journey-loading="orbit"]'))loader=true;
@@ -123,11 +126,11 @@ try{
     await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
     clearInterval(meter);observer.disconnect();cancelAnimationFrame(tick);
     timing.push(metrics);metrics=null;
-    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader,painted,ready]);
+    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader,painted,ready,angles,second]);
     if(n===1){await sleep(2700);await send('rest',sample())}
   }
   await send('turns',turns);await send('timing',timing);await send('lap',sample());
-  if(turns.some(turn=>!turn[6]))throw Error('missing paint');
+  if(turns.some(turn=>turn[6]===null))throw Error('missing paint');
   await wait('warm reserve',()=> +info().orbitBuffered===78,15000);
   if(+info().orbitCacheLimit!==78||+info().orbitReady!==120)throw Error('frame counts');
   await send('warm',sample());
