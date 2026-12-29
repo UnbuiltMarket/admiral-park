@@ -236,7 +236,7 @@ def simulator():
     devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
     choices=[(os,phone) for os,phones in devices.items() for phone in phones if '.iOS-' in os and phone['name'].startswith('iPhone')]
     if not choices: raise RuntimeError('No iPhone simulator installed')
-    os,phone=max(choices,key=lambda p:(p[1]['name'] in ('iPhone 16','iPhone 17','iPhone 15'),p[0],p[1]['name']))
+    os,phone=max(choices,key=lambda p:('.iOS-18-' in p[0],p[1]['name'] in ('iPhone 16','iPhone 17','iPhone 15'),p[0],p[1]['name']))
     log('iphone',[os,phone['name']])
     udid=phone['udid']
     subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=345,stdout=subprocess.DEVNULL)

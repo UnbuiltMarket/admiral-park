@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -19,5 +19,8 @@ jobs:
           set -euo pipefail
           sw_vers
           uname -m
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+          fi
           xcodebuild -version
           python3 -u qa/orbit_check.py
