@@ -259,7 +259,7 @@ def run():
     assert src.count(gate)==1
     modules={}
     pages={}
-    for trial in range(2):
+    for phase,trial in enumerate((0,1,1,0)):
         key=secrets.token_hex(8)
         doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
         assert n==1 and 'admiralFirstFlight' in doc
@@ -270,10 +270,8 @@ def run():
         doc=doc.replace('<head>','<head><script type="importmap">'+mapping+'</script>',1)
         doc=doc.replace('href="'+HERO+'"','href="'+target+'"')
         test=CHECK.replace('LOCAL_GUEST_VALUE',key).replace('USE_NATIVE',json.dumps(NATIVE))
-        path='/' if not trial else '/?trial=1'
+        path='/' if not phase else '/?trial='+str(phase)
         pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
-    pages['/?trial=2']=pages['/?trial=1']
-    pages['/?trial=3']=pages['/']
     done=threading.Event()
     opened=threading.Event()
     passed=False
@@ -326,10 +324,12 @@ def run():
     with ThreadingHTTPServer(('127.0.0.1',0),Page) as local:
         threading.Thread(target=local.serve_forever,daemon=True).start()
         base='http://127.0.0.1:%s'%local.server_port
-        subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=True)
+        # Cold simulator launches can time out even when Safari eventually opens.
+        for attempt in range(3):
+            subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=False)
+            if opened.wait(35): break
+        else: raise TimeoutError('Safari did not request the page')
         if NATIVE: run_swipes(udid,local.server_port)
-        if not opened.wait(60):
-            raise TimeoutError('Safari did not request the page')
         if not done.wait(235):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
