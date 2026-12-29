@@ -57,18 +57,31 @@ try{
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.closest('form').requestSubmit();
   await wait('opening',()=>!document.querySelector('#admiral-guest-gate')&&info().journeyInputReady==='true'&&info().homepageStage==='opening');
+  const firstScroll=performance.now();
+  let playing=0;
+  document.addEventListener('playing',event=>{
+    if(!playing&&event.target.closest?.('[data-admiral-homepage]')?.offsetWidth)playing=Math.round(performance.now()-firstScroll);
+  },true);
   wheel();await sleep(380);await send('first-scroll',sample());
   await wait('first arrival',()=>info().homepageStage==='building',40000);await sleep(1250);
+  await send('first-play-ms',playing);
   wheel();await wait('cue',()=>root()?.querySelector('[data-seq3-garden-cue][data-visible="true"]'),40000);await sleep(750);
   wheel();await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',40000);
   await send('entry',sample());await send('films',films);
   const turns=[];
   for(let n=1;n<=8;n++){
     const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
-    const t=performance.now();arrow.click();await sleep(390);
+    const t=performance.now(),start=info().orbitFrame;
+    let firstMove=0,loader=false;
+    const meter=setInterval(()=>{
+      if(!firstMove&&info().orbitFrame!==start)firstMove=Math.round(performance.now()-t);
+      if(root()?.querySelector('[data-journey-loading="orbit"]'))loader=true;
+    },40);
+    arrow.click();await sleep(390);
     const mid=sample();
     await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
-    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t)]);
+    clearInterval(meter);
+    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader]);
     if(n===1){await sleep(2700);await send('rest',sample())}
   }
   await send('turns',turns);await send('lap',sample());
