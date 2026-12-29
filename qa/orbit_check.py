@@ -43,7 +43,16 @@ const fire=(type,pos,buttons)=>{
   const opts={...pos,pointerType:'mouse',pointerId:1,isPrimary:true,buttons,button:type==='pointermove'?-1:0,bubbles:true,cancelable:true,composed:true};
   el.dispatchEvent(type==='click'?new MouseEvent(type,opts):new PointerEvent(type,opts));
 };
-const films={};
+const films={},videoEvents=[];
+for(const name of ['playing','ended','error','pause','waiting']){
+ document.addEventListener(name,e=>{
+  const v=e.target,hero=v.closest?.('[data-admiral-homepage]');
+  if(v.tagName!=='VIDEO'||!hero?.offsetWidth)return;
+  const seq=hero.dataset.activeSequence;
+  videoEvents.push([Math.round(performance.now()),seq,name,+v.currentTime.toFixed(2),v.readyState]);
+  if(name==='ended')films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
+ },true);
+}
 document.addEventListener('timeupdate',e=>{
  const v=e.target,hero=v.closest?.('[data-admiral-homepage]');
  if(!hero?.offsetWidth || v.tagName!=='VIDEO')return;
@@ -68,7 +77,21 @@ try{
   wheel();await wait('cue',()=>root()?.querySelector('[data-seq3-garden-cue][data-visible="true"]'),40000);await sleep(750);
   wheel();await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',40000);
   await send('entry',sample());await send('films',films);
-  const turns=[];
+  await send('video',videoEvents.slice(-25));
+  const turns=[],timing=[];
+  let metrics;
+  const draw=CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage=function(...args){
+    const t=performance.now();
+    const res=draw.apply(this,args);
+    if(metrics){
+      const dur=performance.now()-t;
+      metrics.longestDraw=Math.max(metrics.longestDraw,Math.round(dur));
+      metrics.totalDraw+=Math.round(dur);
+      metrics.draws++;
+    }
+    return res;
+  };
   for(let n=1;n<=8;n++){
     const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
     const t=performance.now(),start=info().orbitFrame;
@@ -82,14 +105,28 @@ try{
       if(!firstMove&&info().orbitFrame!==start)firstMove=Math.round(performance.now()-t);
       if(root()?.querySelector('[data-journey-loading="orbit"]'))loader=true;
     },40);
-    arrow.click();await sleep(390);
+    const x=metrics={ticks:0,draws:0,longestDraw:0,totalDraw:0,gap:0};
+    let last=t,tick;
+    const track=()=>{
+      const now=performance.now();
+      x.ticks++;
+      if(!x.raf)x.raf=Math.round(now-t);
+      x.gap=Math.max(x.gap,Math.round(now-last));last=now;
+      tick=requestAnimationFrame(track);
+    };
+    tick=requestAnimationFrame(track);
+    arrow.click();
+    x.click=Math.round(performance.now()-t);
+    await sleep(390);
+    x.mid=Math.round(performance.now()-t);
     const mid=sample();
     await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
-    clearInterval(meter);observer.disconnect();
+    clearInterval(meter);observer.disconnect();cancelAnimationFrame(tick);
+    timing.push(metrics);metrics=null;
     turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader,painted,ready]);
     if(n===1){await sleep(2700);await send('rest',sample())}
   }
-  await send('turns',turns);await send('lap',sample());
+  await send('turns',turns);await send('timing',timing);await send('lap',sample());
   if(turns.some(turn=>!turn[6]))throw Error('missing paint');
   await wait('warm reserve',()=> +info().orbitBuffered===78,15000);
   if(+info().orbitCacheLimit!==78||+info().orbitReady!==120)throw Error('frame counts');
