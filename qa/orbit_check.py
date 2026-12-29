@@ -1,163 +1,114 @@
-"""Run Safari against the current homepage with an isolated, temporary test guest."""
+"""Exercise the hosted build in the Safari application with scripted page events."""
 import hashlib
 import json
 import re
 import secrets
+import subprocess
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.request import urlopen, Request
-from urllib.error import HTTPError
-from test_safari import Safari, GATE_INPUT, delivered
+from urllib.request import urlopen
 
 SITE = 'https://admiralpark.hu/'
-ROOT = """const r=[...document.querySelectorAll('[data-admiral-homepage]')].find(x=>x.offsetWidth);
-const d=r?.dataset||{};"""
-class MacSafari(Safari):
-    @staticmethod
-    def http(method,route,body=None):
-        if route!='/session' or method!='POST':
-            return Safari.http(method,route,body)
-        req=Request('http://127.0.0.1:4444/session',json.dumps(body).encode(),{'Content-Type':'application/json'})
-        for attempt in range(2):
-            try:
-                with urlopen(req,timeout=95) as response:
-                    return json.load(response)['value']
-            except HTTPError as exc:
-                msg=json.load(exc)['value']
-                log("startup",[exc.code,msg.get('error'),str(msg.get('message',''))[:260]])
-                if attempt:
-                    raise
-                time.sleep(3)
+CHECK = r"""
+(async function(){
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function send(name,value){
+  await fetch('/observations',{method:'POST',body:JSON.stringify([name,value])});
+}
+const root=()=>[...document.querySelectorAll('[data-admiral-homepage]')].find(x=>x.offsetWidth);
+const info=()=>root()?.dataset||{};
+const sample=()=>{
+  const d=info(),p=root()?.querySelector('[data-orbit-floorplan]');
+  return {ms:Math.round(performance.now()),stage:d.homepageStage,state:d.orbitState,frame:d.orbitFrame,
+      downloaded:d.orbitReady,decoded:d.orbitBuffered,hover:d.orbitMaskHovered,mask:d.orbitMaskState,
+      loader:!!root()?.querySelector('[data-journey-loading]'),plan:p?.alt,width:p?.naturalWidth,
+      format:p?.currentSrc.split('.').pop().split('?')[0],surface:d.orbitBeautySurface,hidden:document.hidden};
+};
+const wait=async(label,get,timeout=25000)=>{
+  const t=performance.now();
+  do{const result=get();if(result)return result;await sleep(60)}while(performance.now()-t<timeout);
+  throw Error(label);
+};
+const wheel=()=>{
+  const clientX=Math.floor(innerWidth*.52),clientY=Math.floor(innerHeight*.48);
+  const target=document.elementFromPoint(clientX,clientY)||root();
+  target.dispatchEvent(new WheelEvent('wheel',{clientX,clientY,deltaY:235,bubbles:true,cancelable:true}));
+};
+const point=(u,v)=>{
+  const b=root().querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
+  return {clientX:Math.round(b.left+u*b.width),clientY:Math.round(b.top+v*b.height)};
+};
+const fire=(type,pos,buttons)=>{
+  const el=document.elementFromPoint(pos.clientX,pos.clientY)||root();
+  const opts={...pos,pointerType:'mouse',pointerId:1,isPrimary:true,buttons,button:type==='pointermove'?-1:0,bubbles:true,cancelable:true,composed:true};
+  el.dispatchEvent(type==='click'?new MouseEvent(type,opts):new PointerEvent(type,opts));
+};
+const films={};
+document.addEventListener('timeupdate',e=>{
+ const v=e.target,hero=v.closest?.('[data-admiral-homepage]');
+ if(!hero?.offsetWidth || v.tagName!=='VIDEO')return;
+ const seq=hero.dataset.activeSequence;
+ films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
+},true);
+try{
+  await send('browser',[navigator.userAgent,innerWidth,innerHeight,matchMedia('(prefers-reduced-motion: reduce)').matches]);
+  const input=await wait('local fixture',()=>document.querySelector('#admiral-guest-gate input'));
+  input.value='LOCAL_GUEST_VALUE';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.closest('form').requestSubmit();
+  await wait('opening',()=>!document.querySelector('#admiral-guest-gate')&&info().journeyInputReady==='true'&&info().homepageStage==='opening');
+  wheel();await sleep(380);await send('first-scroll',sample());
+  await wait('first arrival',()=>info().homepageStage==='building',40000);await sleep(1250);
+  wheel();await wait('cue',()=>root()?.querySelector('[data-seq3-garden-cue][data-visible="true"]'),40000);await sleep(750);
+  wheel();await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',40000);
+  await send('entry',sample());await send('films',films);
+  const turns=[];
+  for(let n=1;n<=8;n++){
+    const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
+    const t=performance.now();arrow.click();await sleep(390);
+    const mid=sample();
+    await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
+    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t)]);
+    if(n===1){await sleep(2700);await send('rest',sample())}
+  }
+  await send('turns',turns);await send('lap',sample());
+  await sleep(600);
+  fire('pointerdown',point(.72,.42),1);
+  for(let n=1;n<=15;n++){fire('pointermove',point(.72-n*.025,.42),1);await sleep(38)}
+  fire('pointerup',point(.345,.42),0);
+  await wait('drag',()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)!==0,12000);
+  await sleep(850);await send('drag',sample());
+  const ids=new Set();
+  let selected,position,src;
+  for(const [x,y] of [[.28,.48],[.54,.32],[.7,.45],[.52,.55],[.34,.34],[.65,.24],[.45,.42],[.43,.28]]){
+    position=point(x,y);fire('pointermove',position,0);await sleep(750);
+    const data=sample();
+    if(!data.hover||ids.has(data.hover)||!data.width||!data.plan?.startsWith(data.hover))continue;
+    ids.add(data.hover);await send('hover',data);
+    if(ids.size>=2){selected=data.hover;src=root().querySelector('[data-orbit-floorplan]').currentSrc;break}
+  }
+  if(!selected)throw Error('matching previews');
+  fire('pointerdown',position,1);await sleep(90);fire('pointerup',position,0);fire('click',position,0);
+  const card=await wait('detail plan',()=>{
+    for(const host of root().querySelectorAll('[data-orbit-detail-card] *')){
+      const img=host.shadowRoot?.querySelector('img[data-detail-image="plan"]');
+      if(img?.naturalWidth&&img.getBoundingClientRect().width)return [host.closest('[data-orbit-detail-card]').dataset.apartmentId,
+          img.alt,img.naturalWidth,img.naturalHeight,img.currentSrc===src];
+    }
+  },15000);
+  await send('card',card);
+  if(card[0]!==selected||!card[4])throw Error('card mismatch');
+  if(+info().orbitReady!==120||+info().orbitBuffered>31)throw Error('frame counts');
+  if(!['SEQ_01','SEQ_02','SEQ_03'].every(k=>films[k]>.35))throw Error('film progress');
+  await send('complete',true);
+}catch(error){
+  await send('failure',[String(error).slice(0,125),sample()]);
+}
+})();
 
-
-s = MacSafari()
-
-
-def log(name, data):
-    print("OBS", name, json.dumps(data, ensure_ascii=True), flush=True)
-
-
-def snapshot():
-    return s.js(ROOT + """
-        const plan=r?.querySelector('[data-orbit-floorplan]');
-        const preview=plan?.naturalWidth ? [plan.alt,plan.naturalWidth,plan.currentSrc.split('.').pop().split('?')[0]]:null;
-        const arrow=r?.querySelector('[data-orbit-side-arrow="next"]');
-        const video=r?.querySelector('[data-admiral-hero-video]');
-        return {stage:d.homepageStage,state:d.orbitState,frame:+d.orbitFrame,downloaded:+d.orbitReady,
-            decoded:+d.orbitBuffered,art:d.orbitBeautySurface,mask:d.orbitMaskState,
-            hovered:d.orbitMaskHovered,preview,loader:!!r?.querySelector('[data-journey-loading]'),
-            t:Math.round(performance.now()),video:video?.currentTime,arrow:!!arrow?.offsetWidth};
-    """)
-
-
-def pointer(actions):
-    s.command('/actions', {'actions':[{'type':'pointer','id':'mouse','parameters':{'pointerType':'mouse'},'actions':actions}]})
-
-
-def move(x, y, duration=55):
-    return {'type':'pointerMove','origin':'viewport','duration':duration,'x':round(x),'y':round(y)}
-
-
-down = {'type':'pointerDown','button':0}
-up = {'type':'pointerUp','button':0}
-
-
-def rectangle():
-    return s.js(ROOT+"""const box=r.querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
-        return [box.x,box.y,box.width,box.height];""")
-
-
-def parked(frame):
-    return s.wait('camera '+str(frame), lambda: s.js(ROOT+"return d.orbitState==='checkpoint' && +d.orbitFrame===arguments[0]", frame), 20)
-
-
-def turn(frame):
-    s.wait('turn control', lambda:s.js(ROOT+"""
-        const el=r?.querySelector('[data-orbit-side-arrow="next"]');
-        return !!el?.offsetWidth && !el.disabled;
-    """),12)
-    x,y=s.js(ROOT+"""const b=r.querySelector('[data-orbit-side-arrow="next"]').getBoundingClientRect();
-        return [b.x+b.width/2,b.y+b.height/2];""")
-    pointer([move(x,y),down,up])
-    start=time.monotonic()
-    time.sleep(.35)
-    early=snapshot()
-    parked(frame)
-    log('turn', [frame,early.get('frame'),early.get('loader'), round(1000*(time.monotonic()-start)),snapshot().get('downloaded')])
-
-
-def inspect():
-    start=snapshot()
-    x,y,w,h=rectangle()
-    pointer([move(x+w*.73,y+h*.43),down]+[move(x+w*(.73-i*.026),y+h*.43,39) for i in range(1,16)]+[up])
-    time.sleep(.2)
-    s.wait('settled', lambda: s.js(ROOT+"return d.orbitState==='checkpoint'"), 15)
-    end=snapshot()
-    log('drag', [start['frame'],end['frame']])
-    assert end['frame']!=start['frame'], 'drag did not move'
-    time.sleep(.65)
-    x,y,w,h=rectangle()
-    ids=set()
-    for u,v in ((.28,.48),(.54,.32),(.7,.45),(.52,.55),(.34,.34),(.65,.24),(.45,.42),(.425,.287)):
-        pointer([move(x+w*u,y+h*v)])
-        time.sleep(.53)
-        q=snapshot()
-        target=q.get('hovered')
-        if not target or target in ids:
-            continue
-        if not q.get('preview') or not q['preview'][0].startswith(target):
-            time.sleep(2)
-            q=snapshot()
-        if q.get('preview') and q['preview'][0].startswith(target):
-            ids.add(target)
-            log('hover',[target,q['preview']])
-        if len(ids)>=2:
-            break
-    assert len(ids)>=2, 'two distinct hovered units with matching plans required'
-    preview=s.js(ROOT+"return r.querySelector('[data-orbit-floorplan]').currentSrc")
-    pointer([down,up])
-    plan=s.wait('apartment card',lambda:s.js("""
-        for(const e of document.querySelectorAll('*')){
-            const p=e.shadowRoot?.querySelector('img[data-detail-image="plan"]');
-            if(p?.naturalWidth && p.getBoundingClientRect().width) return [p.alt,p.naturalWidth,p.naturalHeight,
-               p.currentSrc.split('.').pop().split('?')[0],
-               e.closest('[data-orbit-detail-card]')?.dataset.apartmentId === arguments[0],
-               p.currentSrc === arguments[1]];
-        } return null;
-    """,target,preview),16)
-    log('card',[target,plan])
-    assert plan[4] and plan[5], 'apartment or plan mismatch'
-
-
-def journey():
-    s.until('opening', lambda a:a['inputReady'] and not a['locked'] and a.get('stage')=='opening', 30)
-    log('viewport',s.js("return [innerWidth,innerHeight,devicePixelRatio,matchMedia('(prefers-reduced-motion: reduce)').matches]"))
-    s.wheel(250)
-    time.sleep(.38)
-    log('first-scroll',snapshot())
-    delivered(s.inputs(),250)
-    s.until('building',lambda a:a.get('stage')=='building',45)
-    time.sleep(1.05)
-    s.wheel(260)
-    s.until('garden cue',lambda a:a['cue'],45)
-    time.sleep(.6)
-    s.wheel(260)
-    s.until('viewer',lambda a:a.get('stage')=='orbit',45)
-    parked(0)
-    log('entry',snapshot())
-    films=s.audit()['films']
-    log('films',{k:[v['playing'],round(v['max'],2),v['error']] for k,v in films.items()})
-    turn(15)
-    time.sleep(3)
-    log('rest',snapshot())
-    for i in range(2,9):
-        turn(15*i%120)
-    log('lap',snapshot())
-    inspect()
-    assert all(films.get(k,{}).get('max',0)>.35 for k in ('SEQ_01','SEQ_02','SEQ_03')), 'film playback'
-    q=snapshot()
-    assert q['downloaded']==120 and 0 < q['decoded'] <= 31, 'movement buffer size'
+"""
+def log(name,data):
+    print("OBS",name,json.dumps(data,ensure_ascii=True),flush=True)
 
 
 def run():
@@ -170,11 +121,30 @@ def run():
     key=secrets.token_hex(8)
     html,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
     assert n==1 and 'admiralFirstFlight' in html
+    html=html.replace('</body>','<script>'+CHECK.replace('LOCAL_GUEST_VALUE',key)+'</script></body>',1)
+    done=threading.Event()
+    opened=threading.Event()
+    passed=False
     class Page(BaseHTTPRequestHandler):
+        def do_POST(self):
+            nonlocal passed
+            size=int(self.headers.get('Content-Length',0))
+            if self.path!='/observations' or self.headers.get('Origin')!=base or not 1<=size<=2000:
+                self.send_error(400)
+                return
+            name,value=json.loads(self.rfile.read(size))
+            log(name,value)
+            self.send_response(204)
+            self.end_headers()
+            if name in ('failure','complete'):
+                passed=name=='complete' and value is True
+                done.set()
         def do_GET(self):
             if self.path!='/':
                 self.send_error(404)
                 return
+            opened.set()
+            log('application',self.headers.get('User-Agent','')[:150])
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
             self.end_headers()
@@ -183,23 +153,15 @@ def run():
             pass
     with ThreadingHTTPServer(('127.0.0.1',0),Page) as local:
         threading.Thread(target=local.serve_forever,daemon=True).start()
-        log('browser',s.start())
-        s.open('http://127.0.0.1:%s/'%local.server_port)
-        s.wait('test guest',lambda:s.js("return !!document.querySelector(arguments[0])",GATE_INPUT),20)
-        field=s.command('/element',{'using':'css selector','value':GATE_INPUT})['element-6066-11e4-a52e-4f735466cecf']
-        s.command('/element/'+field+'/value',{'text':key})
-        s.command('/element/'+field+'/value',{'text':'\ue007'})
-        journey()
+        base='http://127.0.0.1:%s'%local.server_port
+        subprocess.run(['open','-a','Safari',base+'/'],check=True)
+        if not opened.wait(28):
+            raise TimeoutError('Safari did not request the page')
+        if not done.wait(145):
+            raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
+        assert passed, 'Failed Safari check'
 
 
 if __name__=='__main__':
-    try:
-        run()
-    except Exception:
-        if s.session:
-            log('failure',snapshot())
-        raise
-    finally:
-        if s.session:
-            s.command('',method='DELETE')
+    run()

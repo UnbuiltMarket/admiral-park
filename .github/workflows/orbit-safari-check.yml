@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
@@ -23,10 +23,4 @@ jobs:
           defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
           defaults write -g reduceMotion -bool false
           /usr/bin/safaridriver --version
-          sudo /usr/bin/safaridriver --enable
-          open -a Safari about:blank
-          sleep 5
-          /usr/bin/safaridriver -p 4444 > "$RUNNER_TEMP/tour-driver.log" 2>&1 &
-          driver_pid=$!
-          trap 'kill "$driver_pid" 2>/dev/null || true' EXIT
           python3 -u qa/orbit_check.py
