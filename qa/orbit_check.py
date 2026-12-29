@@ -6,13 +6,32 @@ import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.request import urlopen
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
 from test_safari import Safari, GATE_INPUT, delivered
 
 SITE = 'https://admiralpark.hu/'
 ROOT = """const r=[...document.querySelectorAll('[data-admiral-homepage]')].find(x=>x.offsetWidth);
 const d=r?.dataset||{};"""
-s = Safari()
+class MacSafari(Safari):
+    @staticmethod
+    def http(method,route,body=None):
+        if route!='/session' or method!='POST':
+            return Safari.http(method,route,body)
+        req=Request('http://127.0.0.1:4444/session',json.dumps(body).encode(),{'Content-Type':'application/json'})
+        for attempt in range(2):
+            try:
+                with urlopen(req,timeout=95) as response:
+                    return json.load(response)['value']
+            except HTTPError as exc:
+                msg=json.load(exc)['value']
+                log("startup",[exc.code,msg.get('error'),str(msg.get('message',''))[:260]])
+                if attempt:
+                    raise
+                time.sleep(3)
+
+
+s = MacSafari()
 
 
 def log(name, data):
