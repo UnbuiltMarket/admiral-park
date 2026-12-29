@@ -54,6 +54,10 @@ def parked(frame):
 
 
 def turn(frame):
+    s.wait('turn control', lambda:s.js(ROOT+"""
+        const el=r?.querySelector('[data-orbit-side-arrow="next"]');
+        return !!el?.offsetWidth && !el.disabled;
+    """),12)
     x,y=s.js(ROOT+"""const b=r.querySelector('[data-orbit-side-arrow="next"]').getBoundingClientRect();
         return [b.x+b.width/2,b.y+b.height/2];""")
     pointer([move(x,y),down,up])
@@ -92,16 +96,19 @@ def inspect():
         if len(ids)>=2:
             break
     assert len(ids)>=2, 'two distinct hovered units with matching plans required'
+    preview=s.js(ROOT+"return r.querySelector('[data-orbit-floorplan]').currentSrc")
     pointer([down,up])
     plan=s.wait('apartment card',lambda:s.js("""
         for(const e of document.querySelectorAll('*')){
             const p=e.shadowRoot?.querySelector('img[data-detail-image="plan"]');
             if(p?.naturalWidth && p.getBoundingClientRect().width) return [p.alt,p.naturalWidth,p.naturalHeight,
-               p.currentSrc.split('.').pop().split('?')[0],e.shadowRoot.textContent.includes(arguments[0])];
+               p.currentSrc.split('.').pop().split('?')[0],
+               e.closest('[data-orbit-detail-card]')?.dataset.apartmentId === arguments[0],
+               p.currentSrc === arguments[1]];
         } return null;
-    """,target),16)
+    """,target,preview),16)
     log('card',[target,plan])
-    assert plan[4], 'apartment mismatch'
+    assert plan[4] and plan[5], 'apartment or plan mismatch'
 
 
 def journey():
@@ -120,7 +127,8 @@ def journey():
     s.until('viewer',lambda a:a.get('stage')=='orbit',45)
     parked(0)
     log('entry',snapshot())
-    log('films',{k:[v['playing'],round(v['max'],2),v['error']] for k,v in s.audit()['films'].items()})
+    films=s.audit()['films']
+    log('films',{k:[v['playing'],round(v['max'],2),v['error']] for k,v in films.items()})
     turn(15)
     time.sleep(3)
     log('rest',snapshot())
@@ -128,13 +136,18 @@ def journey():
         turn(15*i%120)
     log('lap',snapshot())
     inspect()
+    assert all(films.get(k,{}).get('max',0)>.35 for k in ('SEQ_01','SEQ_02','SEQ_03')), 'film playback'
+    q=snapshot()
+    assert q['downloaded']==120 and 0 < q['decoded'] <= 31, 'movement buffer size'
 
 
 def run():
     # A separate test account only inside the in-memory loopback copy.
     # No production credentials, HTML, page screenshots or form data leave the runner.
     with urlopen(SITE,timeout=30) as f:
-        html=f.read().decode()
+        data=f.read()
+        html=data.decode()
+        log('page',hashlib.sha256(data).hexdigest()[:14])
     key=secrets.token_hex(8)
     html,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
     assert n==1 and 'admiralFirstFlight' in html
