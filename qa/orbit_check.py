@@ -50,7 +50,7 @@ for(const name of ['playing','ended','error','pause','waiting']){
   if(v.tagName!=='VIDEO'||!hero?.offsetWidth)return;
   const seq=hero.dataset.activeSequence;
   videoEvents.push([Math.round(performance.now()),seq,name,+v.currentTime.toFixed(2),v.readyState]);
-  if(name==='ended')films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
+  if(name==='ended'||name==='pause')films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
  },true);
 }
 document.addEventListener('timeupdate',e=>{
@@ -161,7 +161,8 @@ try{
   await send('card',card);
   if(card[0]!==selected||!card[4])throw Error('card mismatch');
   if(+info().orbitReady!==120||+info().orbitBuffered>78)throw Error('frame counts');
-  if(!['SEQ_01','SEQ_02','SEQ_03'].every(k=>films[k]>.35))throw Error('film progress');
+  // A brief start can still hide a premature cut to the final still.
+  if(!(films.SEQ_01>=3.65&&films.SEQ_02>=2.7&&films.SEQ_03>=2.62))throw Error('film progress');
   await send('complete',true);
 }catch(error){
   await send('failure',[String(error).slice(0,125),sample()]);
