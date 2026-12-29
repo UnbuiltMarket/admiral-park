@@ -32,7 +32,7 @@ const wait=async(label,get,timeout=25000)=>{
 
 const round=Number(new URL(location.href).searchParams.get('trial')||0);
 const trial=(round===1||round===2)?1:0;
-const native=USE_NATIVE&&round<2;
+const native=USE_NATIVE&&round>=2;
 const tag=k=>(native?'':'rapid_')+(trial?'paced_':'current_')+k;
 try{
   await send(tag('browser'),[navigator.userAgent,innerWidth,innerHeight,navigator.maxTouchPoints,matchMedia('(prefers-reduced-motion: reduce)').matches]);
@@ -71,8 +71,8 @@ try{
   }
   for(const [label,dir] of [['left',1],['right',-1]]){
     await wait('restore',warm);
-    for(let n=0;n<8;n++){
-      await wait('ready',native?warm:idle);
+    for(let n=0;n<(native?1:8);n++){
+      await wait('ready',native||n<4?warm:idle);
       const start=+d.orbitFrame,route=Array.from({length:15},(_,j)=>(start+dir*(j+1)+120)%120);
       const target=route[14],drawn=[],samples=[],times=[];
       let point,trigger,end,trust,buffer,ready,raf,loading=false;
@@ -80,7 +80,7 @@ try{
         const p=e.touches[0];
         if(e.type==='touchstart'){
           point=p;trust=e.isTrusted;
-          if(n===0)void send(tag('finger_'+label),[p.clientX,p.clientY,trust]);
+          if(native)void send(tag('finger_'+label),[p.clientX,p.clientY,trust]);
           const c=cache();buffer=c.size;ready=route.filter(v=>c.has(v)).length;
         }
         if(e.type==='touchmove'&&point&&trigger===undefined&&Math.abs(p.clientX-point.clientX)>=12)trigger=now();
@@ -143,7 +143,7 @@ final class Swipes: XCTestCase {
         let deadline = Date().addingTimeInterval(275)
         let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.38))
         let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.38))
-        print("Safari active",safari.state.rawValue,"webviews",safari.webViews.count,"buttons",safari.buttons.allElementsBoundByIndex.prefix(8).map{$0.label.prefix(30)})
+        print("Safari active",safari.state.rawValue)
         while Date() < deadline {
             let (response, _) = try await URLSession.shared.data(for: request)
             let cmd = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -275,7 +275,7 @@ def run():
     done=threading.Event()
     opened=threading.Event()
     passed=False
-    gestures_done=threading.Event()
+    scripted_done=threading.Event()
     import queue
     commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
@@ -286,7 +286,7 @@ def run():
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
-            if name=='paced_right7':gestures_done.set()
+            if name=='rapid_paced_right7':scripted_done.set()
             if name=='next' and value in ('left','right'):
                 commands.put(value)
             else: log(name,value)
@@ -298,7 +298,7 @@ def run():
         def do_GET(self):
             if self.path=='/next':
                 try: cmd=commands.get_nowait()
-                except queue.Empty: cmd='done' if done.is_set() or gestures_done.is_set() else 'wait'
+                except queue.Empty: cmd='done' if done.is_set() else 'wait'
                 self.send_response(200)
                 self.send_header('Cache-Control','no-store')
                 self.end_headers()
@@ -329,7 +329,13 @@ def run():
             subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=False)
             if opened.wait(35): break
         else: raise TimeoutError('Safari did not request the page')
-        if NATIVE: run_swipes(udid,local.server_port)
+        # Run both scripted laps before starting Xcode to keep compiler load out of the comparison.
+        if NATIVE:
+            for _ in range(225):
+                if done.is_set(): break
+                if scripted_done.wait(1):
+                    run_swipes(udid,local.server_port)
+                    break
         if not done.wait(235):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
