@@ -198,7 +198,7 @@ const wheel=()=>{
   target.dispatchEvent(new WheelEvent('wheel',{clientX,clientY,deltaY:235,bubbles:true,cancelable:true}));
 };
 const trial=Number(new URL(location.href).searchParams.get('trial')||0);
-const goal=[78,120,120,78][trial], direct=trial>=2;
+const goal=78, direct=trial>=2, paced=trial===1||trial===2;
 const tag=name=>'ab'+trial+'_'+name;
 const films={},videoEvents=[];
 for(const name of ['playing','ended','error','pause','waiting']){
@@ -247,7 +247,7 @@ try{
   checkReady();
   const readyObserver=new MutationObserver(checkReady);
   readyObserver.observe(viewer,{attributes:true,attributeFilter:['data-orbit-ready','data-orbit-buffered']});
-  await send(tag('entry'),{entry,films,goal,cap:d.orbitCacheLimit,blend:d.orbitFrameBlend});
+  await send(tag('entry'),{entry,films,goal,paced,cap:d.orbitCacheLimit,blend:d.orbitFrameBlend});
   if(+d.orbitCacheLimit!==goal||!viewer.measureOrbit)throw Error('wrong variant '+d.orbitCacheLimit);
   async function lap(label,dir){
     const results=[];
@@ -257,6 +257,7 @@ try{
       const available=cache(), route=Array.from({length:15},(_,j)=>(start+dir*(j+1)+120)%120);
       const ready=route.filter(i=>available.has(i)).length;
       const painted=new Set(), t=performance.now();
+      let ordered=true;
       let first=null,second=null,gap=0,last=t,raf=0,ticks=0,loading=false;
       const step=()=>{
         const now=performance.now();gap=Math.max(gap,now-last);last=now;ticks++;
@@ -265,6 +266,7 @@ try{
       const record=()=>{
         const idx=+d.orbitFrameFrom;
         if(!route.includes(idx)||painted.has(idx))return;
+        if(route[painted.size]!==idx)ordered=false;
         painted.add(idx);
         if(first===null)first=Math.round(performance.now()-t);
         else if(second===null)second=Math.round(performance.now()-t);
@@ -280,7 +282,7 @@ try{
       }while(d.orbitState!=='checkpoint'||+d.orbitFrame!==target);
       cancelAnimationFrame(raf);record();observer.disconnect();
       if(!painted.has(target)||document.hidden)throw Error('hidden or missing endpoint');
-      results.push({start,buffer:available.size,ready,drawn:painted.size,first,second,gap:Math.round(gap),ticks,loading,ms:Math.round(performance.now()-t)});
+      results.push({start,buffer:available.size,ready,drawn:painted.size,ordered,first,second,gap:Math.round(gap),ticks,loading,ms:Math.round(performance.now()-t)});
     }
     await send(tag(label),results);
   }
@@ -330,18 +332,21 @@ def run(compare=True):
             raise ValueError('The checked bundle has changed')
         # Preserve the original dependency URLs when serving this one module locally.
         src=module.decode().replace('from"./','from"'+HERO.rsplit('/',1)[0]+'/')
-        selector='.filter(e=>e%2==0||e%15==0)'
+        lead='Be.startSlope=1,Be.lead=!0'
+        selector='let t=Be,n=ei((e-t.time)/t.duration,0,1)'
+        tick='let t=Be;if(t.elapsed!==undefined){t.elapsed=ei(e-t.time,t.elapsed,t.elapsed+t.duration/20);t.time=e-t.elapsed}let n=ei((e-t.time)/t.duration,0,1)'
+        assert src.count(lead)==1
         point='function at(e,n){t.dataset[e]'
         assert src.count(selector)==1 and src.count(point)==1
         src=src.replace(point,';t.measureOrbit=()=>[...N.values()].map(v=>[v.width,v.height]);'+point)
         modules['/base.mjs']=src.encode()
-        modules['/full.mjs']=src.replace(selector,'').encode()
+        modules['/paced.mjs']=src.replace(lead,lead+',Rt.length&&(Be.elapsed=0)').replace(selector,tick).encode()
     for trial in range(4 if compare else 1):
         key=secrets.token_hex(8)
         doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
         assert n==1 and 'admiralFirstFlight' in doc
         if compare:
-            target='/full.mjs' if trial in (1,2) else '/base.mjs'
+            target='/paced.mjs' if trial in (1,2) else '/base.mjs'
             mapping=json.dumps({'imports':{HERO:target}})
             doc=doc.replace('<head>','<head><script type="importmap">'+mapping+'</script>',1)
             doc=doc.replace('href="'+HERO+'"','href="'+target+'"')
