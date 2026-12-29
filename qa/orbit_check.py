@@ -72,7 +72,12 @@ try{
   for(let n=1;n<=8;n++){
     const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
     const t=performance.now(),start=info().orbitFrame;
-    let firstMove=0,loader=false;
+    const startPaint=info().orbitFrameFrom,ready=+info().orbitBuffered;
+    let firstMove=0,loader=false,painted=0;
+    const observer=new MutationObserver(()=>{
+      if(!painted&&info().orbitFrameFrom!==startPaint)painted=Math.round(performance.now()-t);
+    });
+    observer.observe(root(),{attributes:true,attributeFilter:['data-orbit-frame-from']});
     const meter=setInterval(()=>{
       if(!firstMove&&info().orbitFrame!==start)firstMove=Math.round(performance.now()-t);
       if(root()?.querySelector('[data-journey-loading="orbit"]'))loader=true;
@@ -80,11 +85,15 @@ try{
     arrow.click();await sleep(390);
     const mid=sample();
     await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
-    clearInterval(meter);
-    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader]);
+    clearInterval(meter);observer.disconnect();
+    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader,painted,ready]);
     if(n===1){await sleep(2700);await send('rest',sample())}
   }
   await send('turns',turns);await send('lap',sample());
+  if(turns.some(turn=>!turn[6]))throw Error('missing paint');
+  await wait('warm reserve',()=> +info().orbitBuffered===78,15000);
+  if(+info().orbitCacheLimit!==78||+info().orbitReady!==120)throw Error('frame counts');
+  await send('warm',sample());
   await sleep(600);
   fire('pointerdown',point(.72,.42),1);
   for(let n=1;n<=15;n++){fire('pointermove',point(.72-n*.025,.42),1);await sleep(38)}
@@ -111,7 +120,7 @@ try{
   },15000);
   await send('card',card);
   if(card[0]!==selected||!card[4])throw Error('card mismatch');
-  if(+info().orbitReady!==120||+info().orbitBuffered>31)throw Error('frame counts');
+  if(+info().orbitReady!==120||+info().orbitBuffered>78)throw Error('frame counts');
   if(!['SEQ_01','SEQ_02','SEQ_03'].every(k=>films[k]>.35))throw Error('film progress');
   await send('complete',true);
 }catch(error){
