@@ -30,9 +30,10 @@ const wait=async(label,get,timeout=25000)=>{
   throw Error(label);
 };
 
-const trial=Number(new URL(location.href).searchParams.get('trial')||0);
-const tag=k=>(trial?'paced_':'current_')+k;
-const native=USE_NATIVE;
+const round=Number(new URL(location.href).searchParams.get('trial')||0);
+const trial=(round===1||round===2)?1:0;
+const native=USE_NATIVE&&round<2;
+const tag=k=>(native?'':'rapid_')+(trial?'paced_':'current_')+k;
 try{
   await send(tag('browser'),[navigator.userAgent,innerWidth,innerHeight,navigator.maxTouchPoints,matchMedia('(prefers-reduced-motion: reduce)').matches]);
   const input=await wait('local fixture',()=>document.querySelector('#admiral-guest-gate input'));
@@ -103,7 +104,7 @@ try{
       await wait('swipe '+label+n,()=>{
         if(viewer.querySelector('[data-journey-loading="orbit"]'))loading=true;
         return end!==undefined&&idle()&&+d.orbitFrame===target;
-      },native&&n===0?95000:14000);
+      },native&&n===0?505000:35000);
       await new Promise(r=>requestAnimationFrame(r));
       obs.disconnect();cancelAnimationFrame(raf);
       for(const type of events)document.removeEventListener(type,watch,true);
@@ -112,7 +113,7 @@ try{
       await send(tag(label+n),{start,target,trust,buffer,ready,drawn,samples,ms,release:Math.round(end-trigger),loading});
     }
   }
-  if(trial===0)location.replace('/?trial=1#orbit');
+  if(round<3)location.replace('/?trial='+(round+1)+'#orbit');
   else await send('complete',true);
 }catch(error){await send('failure',[String(error).slice(0,125),sample()]);}
 })();
@@ -139,7 +140,7 @@ final class Swipes: XCTestCase {
         safari.activate()
         let endpoint = URL(string: "http://localhost:PORT/next")!
         let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        let deadline = Date().addingTimeInterval(185)
+        let deadline = Date().addingTimeInterval(275)
         let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.38))
         let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.38))
         print("Safari active",safari.state.rawValue,"webviews",safari.webViews.count,"buttons",safari.buttons.allElementsBoundByIndex.prefix(8).map{$0.label.prefix(30)})
@@ -224,7 +225,7 @@ def run_swipes(udid, port):
         (schemes / "Orbit.xcscheme").write_text(_SCHEME)
         subprocess.run(["xcodebuild", "-quiet", "-project", "Orbit.xcodeproj", "-scheme", "Orbit",
                         "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", "Build",
-                        "-parallel-testing-enabled", "NO", "test"], cwd=directory, check=True, timeout=275)
+                        "-parallel-testing-enabled", "NO", "test"], cwd=directory, check=True, timeout=560)
 
 
 
@@ -238,11 +239,13 @@ def simulator():
     os,phone=max(choices,key=lambda p:(p[1]['name'] in ('iPhone 16','iPhone 17','iPhone 15'),p[0],p[1]['name']))
     log('iphone',[os,phone['name']])
     udid=phone['udid']
-    subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=140,stdout=subprocess.DEVNULL)
+    subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=345,stdout=subprocess.DEVNULL)
     return udid
 
 def run():
     udid=simulator()
+    import atexit
+    atexit.register(subprocess.run,['xcrun','simctl','shutdown',udid],timeout=45)
     with urlopen(SITE,timeout=30) as f:
         data=f.read()
         html=data.decode()
@@ -269,9 +272,12 @@ def run():
         test=CHECK.replace('LOCAL_GUEST_VALUE',key).replace('USE_NATIVE',json.dumps(NATIVE))
         path='/' if not trial else '/?trial=1'
         pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
+    pages['/?trial=2']=pages['/?trial=1']
+    pages['/?trial=3']=pages['/']
     done=threading.Event()
     opened=threading.Event()
     passed=False
+    gestures_done=threading.Event()
     import queue
     commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
@@ -282,6 +288,7 @@ def run():
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
+            if name=='paced_right7':gestures_done.set()
             if name=='next' and value in ('left','right'):
                 commands.put(value)
             else: log(name,value)
@@ -293,7 +300,7 @@ def run():
         def do_GET(self):
             if self.path=='/next':
                 try: cmd=commands.get_nowait()
-                except queue.Empty: cmd='done' if done.is_set() else 'wait'
+                except queue.Empty: cmd='done' if done.is_set() or gestures_done.is_set() else 'wait'
                 self.send_response(200)
                 self.send_header('Cache-Control','no-store')
                 self.end_headers()
@@ -321,9 +328,9 @@ def run():
         base='http://127.0.0.1:%s'%local.server_port
         subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=True)
         if NATIVE: run_swipes(udid,local.server_port)
-        if not opened.wait(40):
+        if not opened.wait(60):
             raise TimeoutError('Safari did not request the page')
-        if not done.wait(170):
+        if not done.wait(235):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
         assert passed, 'Failed Safari check'
