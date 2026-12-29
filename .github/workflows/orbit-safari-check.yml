@@ -1,0 +1,30 @@
+name: Check the published viewer in Safari
+on:
+  push:
+    branches: [qa/safari-orbit-20261229]
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa
+          sparse-checkout-cone-mode: false
+      - name: Run the desktop tour and all eight turns
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+          defaults write -g reduceMotion -bool false
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+          /usr/bin/safaridriver -p 4444 > "$RUNNER_TEMP/tour-driver.log" 2>&1 &
+          driver_pid=$!
+          trap 'kill "$driver_pid" 2>/dev/null || true' EXIT
+          python3 -u qa/orbit_check.py
