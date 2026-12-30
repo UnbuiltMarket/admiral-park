@@ -1,4 +1,8 @@
-"""Exercise the Mobile Safari swipe pacing in a loopback copy of the published site."""
+"""Check the published phone viewer in Mobile Safari. No application module is patched."""
+import atexit
+import queue
+import tempfile
+from pathlib import Path
 import hashlib
 import json
 import re
@@ -30,10 +34,9 @@ const wait=async(label,get,timeout=25000)=>{
   throw Error(label);
 };
 
-const round=Number(new URL(location.href).searchParams.get('trial')||0);
-const trial=(round===1||round===2)?1:0;
-const native=USE_NATIVE&&round>=2;
-const tag=k=>(native?'':'rapid_')+(trial?'paced_':'current_')+k;
+
+const native=location.search==='?native';
+const tag=k=>(native?'current_':'rapid_current_')+k;
 try{
   await send(tag('browser'),[navigator.userAgent,innerWidth,innerHeight,navigator.maxTouchPoints,matchMedia('(prefers-reduced-motion: reduce)').matches]);
   const input=await wait('local fixture',()=>document.querySelector('#admiral-guest-gate input'));
@@ -45,16 +48,16 @@ try{
   const cache=()=>new Set(d.orbitResidentFrames.split(',').filter(Boolean).map(Number));
   const idle=()=>d.orbitState==='checkpoint'&&d.orbitLocked==='false'&&d.orbitSuspended==='false';
   const warm=()=>idle()&&+d.orbitReady===120&&+d.orbitBuffered===31&&cache().size===31;
-  await send(tag('entry'),{...sample(),cap:d.orbitCacheLimit,blend:d.orbitFrameBlend,mode:window.qaMode});
-  if(window.qaMode!==trial||+d.orbitCacheLimit!==31||matchMedia('(prefers-reduced-motion: reduce)').matches)
-    throw Error('unexpected timing, buffer or reduced motion');
+  await send(tag('entry'),{...sample(),cap:d.orbitCacheLimit,blend:d.orbitFrameBlend});
+  if(+d.orbitCacheLimit!==31||matchMedia('(prefers-reduced-motion: reduce)').matches)
+    throw Error('unexpected buffer or reduced motion');
   await wait('all 120 with 31 decoded',warm,55000);
   await sleep(500);
   const box=viewer.querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
   const y=Math.round(box.y+box.height/2);
   await send(tag('ready'),{...sample(),y,cache:[...cache()]});
   function dispatch(dir){
-    const x=innerWidth*(dir>0?.69:.31),target=document.elementFromPoint(x,y);
+    const x=innerWidth*(dir>0 ? .69 : .31),target=document.elementFromPoint(x,y);
     function touch(type,u){
       const e=new Event(type,{bubbles:true,cancelable:true,composed:true});
       const p={clientX:x-u*dir*innerWidth*.38,clientY:y,identifier:7,target};
@@ -104,30 +107,24 @@ try{
       await wait('swipe '+label+n,()=>{
         if(viewer.querySelector('[data-journey-loading="orbit"]'))loading=true;
         return end!==undefined&&idle()&&+d.orbitFrame===target;
-      },native&&n===0?505000:35000);
+      },native?570000:35000);
       await new Promise(r=>requestAnimationFrame(r));
       obs.disconnect();cancelAnimationFrame(raf);
       for(const type of events)document.removeEventListener(type,watch,true);
       if(!trigger||trust!==native||document.hidden||drawn.at(-1)!==target)throw Error('touch or endpoint mismatch');
       const ms=times.map(v=>Math.round(v-trigger));
-      await send(tag(label+n),{start,target,trust,buffer,ready,drawn,samples,ms,release:Math.round(end-trigger),loading});
+      const ordered=drawn.length===route.length&&drawn.every((k,j)=>k===route[j]);
+      await send(tag(label+n),{start,target,trust,buffer,ready,drawn,samples,ms,release:Math.round(end-trigger),loading,ordered});
     }
   }
-  if(round<3)location.replace('/?trial='+(round+1)+'#orbit');
+  await send(tag('finish'),sample());
+  if(!native)location.replace('/?native#orbit');
   else await send('complete',true);
 }catch(error){await send('failure',[String(error).slice(0,125),sample()]);}
 })();
 """
 
-HERO = 'https://framerusercontent.com/sites/3toc9FBCJgdXRoG7j23Le2/L6v6b4hEOYijZnF5cKhGy0vB3-FXCAJn35QK-E-GFkY.DrLGLPbw.mjs'
-SHA = 'b6dcf426039c57f56ac093155225187db4ec52ec6f18b8dff631c1afb7ca68f4'
-NATIVE = True
-"""Xcode-only Mobile Safari gesture driver for a booted iOS simulator."""
-import subprocess
-import tempfile
-from pathlib import Path
-
-
+# Use XCUITest after the scripted laps so Xcode compilation cannot influence them.
 _SWIPES = r"""
 import Foundation
 import XCTest
@@ -139,7 +136,7 @@ final class Swipes: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.activate()
         let endpoint = URL(string: "http://localhost:PORT/next")!
-        let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         let deadline = Date().addingTimeInterval(275)
         let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.38))
         let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.38))
@@ -239,44 +236,29 @@ def simulator():
     os,phone=max(choices,key=lambda p:('.iOS-18-' in p[0],p[1]['name'] in ('iPhone 16','iPhone 17','iPhone 15'),p[0],p[1]['name']))
     log('iphone',[os,phone['name']])
     udid=phone['udid']
-    subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=345,stdout=subprocess.DEVNULL)
+    subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=360,stdout=subprocess.DEVNULL)
     return udid
 
 def run():
     udid=simulator()
-    import atexit
     atexit.register(subprocess.run,['xcrun','simctl','shutdown',udid],timeout=45)
     with urlopen(SITE,timeout=30) as f:
         data=f.read()
         html=data.decode()
         log('page',hashlib.sha256(data).hexdigest()[:14])
-    assert HERO in html
-    with urlopen(HERO,timeout=30) as f:
-        module=f.read()
-    assert hashlib.sha256(module).hexdigest()==SHA
-    src=module.decode().replace('from"./','from"'+HERO.rsplit('/',1)[0]+'/')
-    gate='zt.length&&(Ve.elapsed=0)'
-    assert src.count(gate)==1
-    modules={}
     pages={}
-    for phase,trial in enumerate((0,1,1,0)):
+    for path in ('/','/?native'):
+        # The test guest key is unique to this temporary loopback page.
         key=secrets.token_hex(8)
         doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
         assert n==1 and 'admiralFirstFlight' in doc
-        target='/test'+str(trial)+'.mjs'
-        version=src.replace(gate,'(Ve.elapsed=0)') if trial else src
-        modules[target]=('window.qaMode='+str(trial)+';'+version).encode()
-        mapping=json.dumps({'imports':{HERO:target}})
-        doc=doc.replace('<head>','<head><script type="importmap">'+mapping+'</script>',1)
-        doc=doc.replace('href="'+HERO+'"','href="'+target+'"')
-        test=CHECK.replace('LOCAL_GUEST_VALUE',key).replace('USE_NATIVE',json.dumps(NATIVE))
-        path='/' if not phase else '/?trial='+str(phase)
+        test=CHECK.replace('LOCAL_GUEST_VALUE',key)
         pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
     done=threading.Event()
     opened=threading.Event()
     passed=False
-    scripted_done=threading.Event()
-    import queue
+    native_ready=threading.Event()
+    results=[]
     commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -286,10 +268,13 @@ def run():
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
-            if name=='rapid_paced_right7':scripted_done.set()
             if name=='next' and value in ('left','right'):
                 commands.put(value)
-            else: log(name,value)
+                native_ready.set()
+            else:
+                log(name,value)
+                if isinstance(value,dict) and 'drawn' in value:
+                    results.append(value)
             self.send_response(204)
             self.end_headers()
             if name in ('failure','complete'):
@@ -303,12 +288,6 @@ def run():
                 self.send_header('Cache-Control','no-store')
                 self.end_headers()
                 self.wfile.write(cmd.encode())
-                return
-            if self.path in modules:
-                self.send_response(200)
-                self.send_header('Content-Type','text/javascript; charset=utf-8')
-                self.end_headers()
-                self.wfile.write(modules[self.path])
                 return
             if self.path not in pages:
                 self.send_error(404)
@@ -329,17 +308,20 @@ def run():
             subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=False)
             if opened.wait(35): break
         else: raise TimeoutError('Safari did not request the page')
-        # Run both scripted laps before starting Xcode to keep compiler load out of the comparison.
-        if NATIVE:
-            for _ in range(225):
-                if done.is_set(): break
-                if scripted_done.wait(1):
-                    run_swipes(udid,local.server_port)
-                    break
-        if not done.wait(235):
+        for _ in range(225):
+            if done.is_set(): break
+            if native_ready.wait(1):
+                run_swipes(udid,local.server_port)
+                break
+        if not done.wait(15):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
-        assert passed, 'Failed Safari check'
+        log('summary',{'turns':len(results),'native':sum(x['trust'] for x in results),
+            'ordered':sum(x['ordered'] for x in results),'drawn':sum(len(x['drawn']) for x in results),
+            'sampled':sum(len(x['samples']) for x in results),'loaders':sum(x['loading'] for x in results)})
+        assert passed and len(results)==18 and sum(x['trust'] for x in results)==2, 'Incomplete swipe set'
+        assert all(x['ordered'] for x in results), 'Skipped or out-of-order canvas angles'
 
 if __name__=='__main__':
     run()
+
