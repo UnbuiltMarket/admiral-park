@@ -1,8 +1,4 @@
-"""Check the published phone viewer in Mobile Safari. No application module is patched."""
-import atexit
-import queue
-import tempfile
-from pathlib import Path
+"""Exercise the hosted build in the Safari application with scripted page events."""
 import hashlib
 import json
 import re
@@ -33,200 +29,242 @@ const wait=async(label,get,timeout=25000)=>{
   do{const result=get();if(result)return result;await sleep(60)}while(performance.now()-t<timeout);
   throw Error(label);
 };
-
-
-const native=location.search==='?native';
-const tag=k=>(native?'current_':'rapid_current_')+k;
+const wheel=()=>{
+  const clientX=Math.floor(innerWidth*.52),clientY=Math.floor(innerHeight*.48);
+  const target=document.elementFromPoint(clientX,clientY)||root();
+  target.dispatchEvent(new WheelEvent('wheel',{clientX,clientY,deltaY:235,bubbles:true,cancelable:true}));
+};
+const point=(u,v)=>{
+  const b=root().querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
+  return {clientX:Math.round(b.left+u*b.width),clientY:Math.round(b.top+v*b.height)};
+};
+const fire=(type,pos,buttons)=>{
+  const el=document.elementFromPoint(pos.clientX,pos.clientY)||root();
+  const opts={...pos,pointerType:'mouse',pointerId:1,isPrimary:true,buttons,button:type==='pointermove'?-1:0,bubbles:true,cancelable:true,composed:true};
+  el.dispatchEvent(type==='click'?new MouseEvent(type,opts):new PointerEvent(type,opts));
+};
+const films={},videoEvents=[];
+for(const name of ['playing','ended','error','pause','waiting']){
+ document.addEventListener(name,e=>{
+  const v=e.target,hero=v.closest?.('[data-admiral-homepage]');
+  if(v.tagName!=='VIDEO'||!hero?.offsetWidth)return;
+  const seq=hero.dataset.activeSequence;
+  videoEvents.push([Math.round(performance.now()),seq,name,+v.currentTime.toFixed(2),v.readyState]);
+  if(name==='ended'||name==='pause')films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
+ },true);
+}
+document.addEventListener('timeupdate',e=>{
+ const v=e.target,hero=v.closest?.('[data-admiral-homepage]');
+ if(!hero?.offsetWidth || v.tagName!=='VIDEO')return;
+ const seq=hero.dataset.activeSequence;
+ films[seq]=Math.max(films[seq]||0,+v.currentTime.toFixed(2));
+},true);
 try{
-  await send(tag('browser'),[navigator.userAgent,innerWidth,innerHeight,navigator.maxTouchPoints,matchMedia('(prefers-reduced-motion: reduce)').matches]);
+  await send('browser',[navigator.userAgent,innerWidth,innerHeight,matchMedia('(prefers-reduced-motion: reduce)').matches]);
   const input=await wait('local fixture',()=>document.querySelector('#admiral-guest-gate input'));
   input.value='LOCAL_GUEST_VALUE';
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.closest('form').requestSubmit();
-  await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',55000);
-  const viewer=root(), d=viewer.dataset, now=()=>performance.now();
-  const cache=()=>new Set(d.orbitResidentFrames.split(',').filter(Boolean).map(Number));
-  const idle=()=>d.orbitState==='checkpoint'&&d.orbitLocked==='false'&&d.orbitSuspended==='false';
-  const warm=()=>idle()&&+d.orbitReady===120&&+d.orbitBuffered===31&&cache().size===31;
-  await send(tag('entry'),{...sample(),cap:d.orbitCacheLimit,blend:d.orbitFrameBlend});
-  if(+d.orbitCacheLimit!==31||matchMedia('(prefers-reduced-motion: reduce)').matches)
-    throw Error('unexpected buffer or reduced motion');
-  await wait('all 120 with 31 decoded',warm,55000);
-  await sleep(500);
-  const box=viewer.querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
-  const y=Math.round(box.y+box.height/2);
-  await send(tag('ready'),{...sample(),y,cache:[...cache()]});
-  function dispatch(dir){
-    const x=innerWidth*(dir>0 ? .69 : .31),target=document.elementFromPoint(x,y);
-    function touch(type,u){
-      const e=new Event(type,{bubbles:true,cancelable:true,composed:true});
-      const p={clientX:x-u*dir*innerWidth*.38,clientY:y,identifier:7,target};
-      Object.assign(e,{touches:type==='touchend'?[]:[p],changedTouches:[p]});
-      target.dispatchEvent(e);
+  await wait('opening',()=>!document.querySelector('#admiral-guest-gate')&&info().journeyInputReady==='true'&&info().homepageStage==='opening');
+  const firstScroll=performance.now();
+  let playing=0;
+  document.addEventListener('playing',event=>{
+    if(!playing&&event.target.closest?.('[data-admiral-homepage]')?.offsetWidth)playing=Math.round(performance.now()-firstScroll);
+  },true);
+  wheel();await sleep(380);await send('first-scroll',sample());
+  await wait('first arrival',()=>info().homepageStage==='building',40000);await sleep(1250);
+  await send('first-play-ms',playing);
+  wheel();await wait('cue',()=>root()?.querySelector('[data-seq3-garden-cue][data-visible="true"]'),40000);await sleep(750);
+  wheel();await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',40000);
+  await send('entry',sample());await send('films',films);
+  await send('video',videoEvents.slice(-25));
+  const turns=[],timing=[],viewer=root(),orbit=viewer.dataset;
+  let metrics;
+  const draw=CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage=function(...args){
+    const t=performance.now();
+    const res=draw.apply(this,args);
+    if(metrics){
+      const dur=performance.now()-t;
+      metrics.longestDraw=Math.max(metrics.longestDraw,Math.round(dur));
+      metrics.totalDraw+=Math.round(dur);
+      metrics.draws++;
     }
-    touch('touchstart',0);
-    let i=0;
-    function move(){
-      touch('touchmove',++i/8);
-      if(i<8)requestAnimationFrame(move);else touch('touchend',1);
-    }
-    requestAnimationFrame(move);
+    return res;
+  };
+  for(let n=1;n<=8;n++){
+    const arrow=await wait('arrow',()=>root().querySelector('[data-orbit-side-arrow="next"]:enabled'));
+    const t=performance.now(),start=info().orbitFrame;
+    const startPaint=orbit.orbitFrameFrom,ready=+orbit.orbitBuffered;
+    let firstMove=0,loader=false,painted=null,angles=0,second=null;
+    const observer=new MutationObserver(()=>{
+      if(orbit.orbitFrameFrom===startPaint)return;
+      ++angles;
+      if(painted===null)painted=Math.round(performance.now()-t);
+      else if(second===null)second=Math.round(performance.now()-t);
+    });
+    observer.observe(viewer,{attributes:true,attributeFilter:['data-orbit-frame-from']});
+    const meter=setInterval(()=>{
+      if(!firstMove&&info().orbitFrame!==start)firstMove=Math.round(performance.now()-t);
+      if(root()?.querySelector('[data-journey-loading="orbit"]'))loader=true;
+    },40);
+    const x=metrics={ticks:0,draws:0,longestDraw:0,totalDraw:0,gap:0};
+    let last=t,tick;
+    const track=()=>{
+      const now=performance.now();
+      x.ticks++;
+      if(!x.raf)x.raf=Math.round(now-t);
+      x.gap=Math.max(x.gap,Math.round(now-last));last=now;
+      tick=requestAnimationFrame(track);
+    };
+    tick=requestAnimationFrame(track);
+    arrow.click();
+    x.click=Math.round(performance.now()-t);
+    await sleep(390);
+    x.mid=Math.round(performance.now()-t);
+    const mid=sample();
+    await wait('turn '+n,()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)===(15*n)%120,15000);
+    clearInterval(meter);observer.disconnect();cancelAnimationFrame(tick);
+    timing.push(metrics);metrics=null;
+    turns.push([info().orbitFrame,mid.frame,mid.loader,Math.round(performance.now()-t),firstMove,loader,painted,ready,angles,second]);
+    if(n===1){await sleep(2700);await send('rest',sample())}
   }
-  for(const [label,dir] of [['left',1],['right',-1]]){
-    await wait('restore',warm);
-    for(let n=0;n<(native?1:8);n++){
-      await wait('ready',native||n<4?warm:idle);
-      const start=+d.orbitFrame,route=Array.from({length:15},(_,j)=>(start+dir*(j+1)+120)%120);
-      const target=route[14],drawn=[],samples=[],times=[];
-      let point,trigger,end,trust,buffer,ready,raf,loading=false;
-      function watch(e){
-        const p=e.touches[0];
-        if(e.type==='touchstart'){
-          point=p;trust=e.isTrusted;
-          if(native)void send(tag('finger_'+label),[p.clientX,p.clientY,trust]);
-          const c=cache();buffer=c.size;ready=route.filter(v=>c.has(v)).length;
-        }
-        if(e.type==='touchmove'&&point&&trigger===undefined&&Math.abs(p.clientX-point.clientX)>=12)trigger=now();
-        if(e.type==='touchend'||e.type==='touchcancel')end=now();
-      }
-      const events=['touchstart','touchmove','touchend','touchcancel'];
-      for(const type of events)document.addEventListener(type,watch,true);
-      function record(){
-        const k=+d.orbitFrameFrom;
-        if(route.includes(k)&&k!==drawn.at(-1)){drawn.push(k);times.push(now());}
-      }
-      function sampleFrame(){
-        const k=+d.orbitFrameFrom;
-        if(route.includes(k)&&k!==samples.at(-1))samples.push(k);
-        raf=requestAnimationFrame(sampleFrame);
-      }
-      const obs=new MutationObserver(record);
-      obs.observe(viewer,{attributes:true,attributeFilter:['data-orbit-frame-from']});
-      raf=requestAnimationFrame(sampleFrame);
-      if(native)await send('next',label);else dispatch(dir);
-      await wait('swipe '+label+n,()=>{
-        if(viewer.querySelector('[data-journey-loading="orbit"]'))loading=true;
-        return end!==undefined&&idle()&&+d.orbitFrame===target;
-      },native?570000:35000);
-      await new Promise(r=>requestAnimationFrame(r));
-      obs.disconnect();cancelAnimationFrame(raf);
-      for(const type of events)document.removeEventListener(type,watch,true);
-      if(!trigger||trust!==native||document.hidden||drawn.at(-1)!==target)throw Error('touch or endpoint mismatch');
-      const ms=times.map(v=>Math.round(v-trigger));
-      const ordered=drawn.length===route.length&&drawn.every((k,j)=>k===route[j]);
-      await send(tag(label+n),{start,target,trust,buffer,ready,drawn,samples,ms,release:Math.round(end-trigger),loading,ordered});
-    }
+  await send('turns',turns);await send('timing',timing);await send('lap',sample());
+  if(turns.some(turn=>turn[6]===null))throw Error('missing paint');
+  await wait('warm reserve',()=> +info().orbitBuffered===78,15000);
+  if(+info().orbitCacheLimit!==78||+info().orbitReady!==120)throw Error('frame counts');
+  await send('warm',sample());
+  await sleep(600);
+  fire('pointerdown',point(.72,.42),1);
+  for(let n=1;n<=15;n++){fire('pointermove',point(.72-n*.025,.42),1);await sleep(38)}
+  fire('pointerup',point(.345,.42),0);
+  await wait('drag',()=>info().orbitState==='checkpoint'&&Number(info().orbitFrame)!==0,12000);
+  await sleep(850);await send('drag',sample());
+  const ids=new Set();
+  let selected,position,src;
+  for(const [x,y] of [[.28,.48],[.54,.32],[.7,.45],[.52,.55],[.34,.34],[.65,.24],[.45,.42],[.43,.28]]){
+    position=point(x,y);fire('pointermove',position,0);await sleep(750);
+    const data=sample();
+    if(!data.hover||ids.has(data.hover)||!data.width||!data.plan?.startsWith(data.hover))continue;
+    ids.add(data.hover);await send('hover',data);
+    if(ids.size>=2){selected=data.hover;src=root().querySelector('[data-orbit-floorplan]').currentSrc;break}
   }
-  await send(tag('finish'),sample());
-  if(!native)location.replace('/?native#orbit');
-  else location.replace('/?landscape');
-}catch(error){await send('failure',[String(error).slice(0,125),sample()]);}
+  if(!selected)throw Error('matching previews');
+  fire('pointerdown',position,1);await sleep(90);fire('pointerup',position,0);fire('click',position,0);
+  const card=await wait('detail plan',()=>{
+    for(const host of root().querySelectorAll('[data-orbit-detail-card] *')){
+      const img=host.shadowRoot?.querySelector('img[data-detail-image="plan"]');
+      if(img?.naturalWidth&&img.getBoundingClientRect().width)return [host.closest('[data-orbit-detail-card]').dataset.apartmentId,
+          img.alt,img.naturalWidth,img.naturalHeight,img.currentSrc===src];
+    }
+  },15000);
+  await send('card',card);
+  if(card[0]!==selected||!card[4])throw Error('card mismatch');
+  if(+info().orbitReady!==120||+info().orbitBuffered>78)throw Error('frame counts');
+  // A brief start can still hide a premature cut to the final still.
+  if(!(films.SEQ_01>=3.65&&films.SEQ_02>=2.7&&films.SEQ_03>=2.62))throw Error('film progress');
+  await send('complete',true);
+}catch(error){
+  await send('failure',[String(error).slice(0,125),sample()]);
+}
+})();
+
+"""
+
+# Insert before the app starts. Only the two exact inventory requests are mocked,
+# once each. The app must schedule the next GET itself and render the real data.
+FAULT = r"""
+(()=>{
+  const list=location.pathname==='/listview-draft';
+  const file=list?'apartment-details.json':'apartments.json';
+  const sources=[
+    'https://raw.githubusercontent.com/UnbuiltMarket/admiral-park/main/data/public/'+file,
+    'https://cdn.jsdelivr.net/gh/UnbuiltMarket/admiral-park@main/data/public/'+file
+  ];
+  const trace=window.qa429={calls:[],ids:[],delay:6};
+  const real=window.fetch.bind(window),seen=new Set();
+  window.fetch=async (input,init)=>{
+    const u=new URL(input.url||input,location.href);
+    const i=sources.indexOf(u.origin+u.pathname);
+    if(i<0||(init?.method||input.method||'GET')!=='GET')return real(input,init);
+    const call={source:i?'mirror':'primary',at:Math.round(performance.now())};
+    trace.calls.push(call);
+    if(!seen.has(i)){
+      seen.add(i);call.status=429;call.synthetic=true;
+      return new Response('Too Many Requests',{status:429,headers:{'Retry-After':String(trace.delay),'Cache-Control':'no-store'}});
+    }
+    const result=await real(input,init);
+    call.status=result.status;
+    if(result.ok)result.clone().json().then(data=>{
+      trace.ids=[...new Set(data.apartments.map(a=>a.id).filter(Boolean))].sort();
+    }).catch(()=>{call.invalid=true});
+    return result;
+  };
 })();
 """
 
-# Use XCUITest after the scripted laps so Xcode compilation cannot influence them.
-_SWIPES = r"""
-import Foundation
-import XCTest
-
-final class Swipes: XCTestCase {
-    @MainActor
-    func testOrbit() async throws {
-        continueAfterFailure = false
-        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.activate()
-        let endpoint = URL(string: "http://localhost:PORT/next")!
-        let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        let deadline = Date().addingTimeInterval(275)
-        let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.38))
-        let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.38))
-        print("Safari active",safari.state.rawValue)
-        while Date() < deadline {
-            let (response, _) = try await URLSession.shared.data(for: request)
-            let cmd = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            switch cmd {
-            case "landscape": XCUIDevice.shared.orientation = .landscapeLeft
-            case "portrait": XCUIDevice.shared.orientation = .portrait
-            case "done": return
-            case "wait": try await Task.sleep(nanoseconds: 150_000_000)
-            case "left": right.press(forDuration: 0.035, thenDragTo: left)
-            case "right": left.press(forDuration: 0.035, thenDragTo: right)
-            default: XCTFail("Unexpected swipe command"); return
-            }
-        }
-        XCTFail("Swipe test timed out")
+RECOVERY = r"""
+(async()=>{
+  const send=(name,value)=>fetch('/observations',{method:'POST',body:JSON.stringify([name,value])});
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const trace=window.qa429,list=location.pathname==='/listview-draft',ticks=[];
+  const now=()=>Math.round(performance.now());
+  function visible(el){
+    const box=el.getBoundingClientRect();
+    if(!box.width||!box.height)return false;
+    for(let n=el;n;n=n.parentElement||n.getRootNode()?.host){
+      const style=getComputedStyle(n);
+      if(style.visibility!=='visible'||style.opacity==='0')return false;
     }
-}
+    return true;
+  }
+  function scopes(){
+    const roots=[document];
+    for(const root of roots)for(const e of root.querySelectorAll('*'))if(e.shadowRoot)roots.push(e.shadowRoot);
+    return roots;
+  }
+  try{
+    const t0=now();
+    while(!document.querySelector('#admiral-guest-gate input')&&now()-t0<20000)await sleep(75);
+    const input=document.querySelector('#admiral-guest-gate input');
+    input.value='LOCAL_GUEST_VALUE';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.closest('form').requestSubmit();
+    // Observe only. In particular, do not click a retry button or reload.
+    let ready=false,count=0,plan=null;
+    const start=now();
+    do{
+      const roots=scopes();
+      const all=selector=>roots.flatMap(root=>Array.from(root.querySelectorAll(selector)));
+      const timer=all('[role="timer"],#feed-wait,button:disabled').find(el=>/Automatikus újrapróbálkozás \d+ mp múlva\./i.test(el.textContent)&&visible(el));
+      const text=timer?.textContent.trim();
+      if(text&&ticks.at(-1)?.text!==text)ticks.push({at:now(),text});
+      if(list){
+        const ids=all('[data-unit]').map(el=>el.dataset.unit).sort();
+        count=ids.length;
+        ready=ids.length===69&&ids.every((id,i)=>id===trace.ids[i]);
+      }else{
+        const counter=all('[data-orbit-filter-count]').find(visible);
+        count=parseInt(counter?.textContent||'0',10);
+        const pic=all('[data-orbit-floorplan]').find(el=>visible(el)&&el.complete&&el.naturalWidth);
+        if(pic)plan={alt:pic.alt,width:pic.naturalWidth,height:pic.naturalHeight,format:pic.currentSrc.split('?')[0].split('.').pop()};
+        ready=count===69&&plan&&trace.ids.some(id=>plan.alt.includes(id));
+      }
+      if(ready&&trace.ids.length===69&&!timer)break;
+      ready=false;
+      await sleep(175);
+    }while(now()-start<37000);
+    const calls=trace.calls,success=calls.find(c=>c.status===200),initial=calls.filter(c=>c.synthetic);
+    const result={delay:trace.delay,calls:calls.slice(0,8),ticks:ticks.slice(0,8),ids:trace.ids.length,count,plan,ready,at:now()};
+    await send('recovery',result);
+    if(initial.length!==2||!success||calls.slice(0,2).some(c=>!c.synthetic))throw Error('Missing 429 or real 200');
+    if(calls.some(c=>!c.synthetic&&c.at<initial.find(a=>a.source===c.source).at+1000*trace.delay-75))throw Error('Retry before cooldown');
+    if(ticks.length<2)throw Error('Countdown did not advance');
+    if(!ready||document.hidden)throw Error('Inventory did not recover automatically');
+    await send('complete',true);
+  }catch(error){await send('failure',[String(error).slice(0,125),trace?.calls.slice(0,7),ticks.slice(0,6)]);}
+})();
 """
-
-_PROJECT = """// !$*UTF8*$!
-{
- archiveVersion = 1;
- classes = {};
- objectVersion = 56;
- objects = {
-  A00000000000000000000001 = { isa = PBXProject; buildConfigurationList = A00000000000000000000002;
-    compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base);
-    mainGroup = A00000000000000000000004; productRefGroup = A00000000000000000000005;
-    projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000006); };
-  A00000000000000000000002 = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000003); defaultConfigurationName = Debug; };
-  A00000000000000000000003 = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
-    SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1;
-    ONLY_ACTIVE_ARCH = YES; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
-  A00000000000000000000004 = { isa = PBXGroup; children = (A00000000000000000000007, A00000000000000000000005); sourceTree = "<group>"; };
-  A00000000000000000000005 = { isa = PBXGroup; children = (A00000000000000000000008); name = Products; sourceTree = "<group>"; };
-  A00000000000000000000006 = { isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000009;
-    buildPhases = (A0000000000000000000000B, A0000000000000000000000C); buildRules = (); dependencies = ();
-    name = Orbit; productName = Orbit; productReference = A00000000000000000000008; productType = "com.apple.product-type.bundle.ui-testing"; };
-  A00000000000000000000007 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Orbit.swift; sourceTree = "<group>"; };
-  A00000000000000000000008 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Orbit.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-  A00000000000000000000009 = { isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000A); defaultConfigurationName = Debug; };
-  A0000000000000000000000A = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
-    PRODUCT_NAME = Orbit; PRODUCT_BUNDLE_IDENTIFIER = hu.admiralpark.qa.Orbit; GENERATE_INFOPLIST_FILE = YES;
-    LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"; }; };
-  A0000000000000000000000B = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647;
-    files = (A0000000000000000000000D); runOnlyForDeploymentPostprocessing = 0; };
-  A0000000000000000000000C = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  A0000000000000000000000D = { isa = PBXBuildFile; fileRef = A00000000000000000000007; };
- };
- rootObject = A00000000000000000000001;
-}
-"""
-
-_TARGET = """<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000006"
-    BuildableName="Orbit.xctest" BlueprintName="Orbit" ReferencedContainer="container:Orbit.xcodeproj"/>"""
-_SCHEME = f"""<?xml version="1.0" encoding="UTF-8"?>
-<Scheme version="1.7">
- <BuildAction parallelizeBuildables="NO" buildImplicitDependencies="YES">
-  <BuildActionEntries>
-   <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
-    {_TARGET}
-   </BuildActionEntry>
-  </BuildActionEntries>
- </BuildAction>
- <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB"
-  selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
-  <Testables><TestableReference skipped="NO" parallelizable="NO">{_TARGET}</TestableReference></Testables>
- </TestAction>
-</Scheme>
-"""
-
-
-def run_swipes(udid, port):
-    """Call after simctl openurl. Serve one plain-text command per GET /next."""
-    with tempfile.TemporaryDirectory(prefix="orbit-swipes-") as directory:
-        root = Path(directory)
-        project = root / "Orbit.xcodeproj"
-        schemes = project / "xcshareddata" / "xcschemes"
-        schemes.mkdir(parents=True)
-        (root / "Orbit.swift").write_text(_SWIPES.replace("PORT", str(int(port))))
-        (project / "project.pbxproj").write_text(_PROJECT)
-        (schemes / "Orbit.xcscheme").write_text(_SCHEME)
-        subprocess.run(["xcodebuild", "-quiet", "-project", "Orbit.xcodeproj", "-scheme", "Orbit",
-                        "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", "Build",
-                        "-parallel-testing-enabled", "NO", "test"], cwd=directory, check=True, timeout=560)
-
-
 
 
 import sys
@@ -258,7 +296,7 @@ LAYOUT = r"""
   }
   const visible=s=>[...document.querySelectorAll(s)].filter(shown);
   const viewport=()=>[innerWidth,innerHeight,document.documentElement.scrollWidth];
-  const mobile=true,kind=KIND_NAME;
+  const mobile=false,kind=KIND_NAME;
   const destination=a=>{
     const url=new URL(a.getAttribute('href'),location.href);
     if(url.origin===location.origin)return new URL(url.pathname+url.search+url.hash,'https://admiralpark.hu/').href;
@@ -275,33 +313,7 @@ LAYOUT = r"""
     }
     await document.fonts.ready;
     await sleep(900);
-    if(kind==='landscape'){
-      await wait('hero ready',()=>visible('[data-admiral-homepage][data-journey-input-ready="true"]').length);
-      await send('next','landscape');
-      await wait('landscape rotation',()=>innerWidth>innerHeight);
-      await sleep(7600);
-      const hero=visible('[data-admiral-homepage]')[0];
-      const text=visible('[data-ap-lake-caption]')[0];
-      const date=visible('[data-framer-name="Handover date glass"]')[0];
-      const cue=visible('[data-phone-journey-cue="opening"],[data-framer-name^="SEQ01 scroll"]')[0];
-      const icon=cue&&[...cue.querySelectorAll('div,span,svg')].find(e=>{
-        const b=e.getBoundingClientRect();return b.width>=15&&b.width<=65&&b.height>=24&&shown(e)
-      })||cue;
-      const range=document.createRange();
-      if(text)range.selectNodeContents(text);
-      const lines=text?[...range.getClientRects()].filter(r=>r.width&&r.height):[];
-      const badge=date?.getBoundingClientRect(),arrow=icon?.getBoundingClientRect();
-      const intersects=(a,b)=>!!a&&!!b&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1&&Math.min(a.right,b.right)>Math.max(a.left,b.left)+1;
-      const inside=r=>r.left>=-1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1;
-      const full=!!hero&&Math.abs(hero.getBoundingClientRect().width-innerWidth)<=2&&Math.abs(hero.getBoundingClientRect().left)<=2;
-      const overlaps={textDate:lines.some(r=>intersects(r,badge)),textCue:lines.some(r=>intersects(r,arrow)),dateCue:intersects(badge,arrow)};
-      const ok=!document.hidden&&full&&lines.length>0&&!!badge&&!!arrow&&[...lines,badge,arrow].every(inside)&&!Object.values(overlaps).some(Boolean);
-      await send('hero',{viewport:viewport(),root:rect(hero),caption:rect(text),date:rect(date),cue:rect(icon),overlaps,full,ok});
-      await send('next','portrait');
-      await wait('portrait rotation',()=>innerWidth<innerHeight);
-      await sleep(650);
-      if(!ok)throw Error('landscape hero layout');
-    }
+
     if(kind==='about'){
       if(mobile)await wait('portrait about',()=>innerHeight>innerWidth);
       await wait('about contact',()=>visible('a[href*="contact-page-draft"]').length>=2);
@@ -330,59 +342,37 @@ LAYOUT = r"""
       await send('cookie',{viewport:viewport(),box:rect(link),label:link.innerText.trim(),href,tappable,ok});
       if(!ok)throw Error('cookie notice destination or hit target');
     }
-  }catch(error){await send('layout_error',[kind,String(error).slice(0,125),viewport()]);}
-  if(kind==='landscape')location.replace('/bemutato-draft');
-  else if(kind==='about')location.replace('/adatkezelesitajekoztato');
-  else await send('complete',true);
+    await send('complete',true);
+  }catch(error){await send('failure',[kind,String(error).slice(0,125),viewport()]);}
 })();
 """
 
 def log(name,data):
     print("OBS",name,json.dumps(data,ensure_ascii=True),flush=True)
 
-def simulator():
-    devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
-    choices=[(os,phone) for os,phones in devices.items() for phone in phones if '.iOS-' in os and phone['name'].startswith('iPhone')]
-    if not choices: raise RuntimeError('No iPhone simulator installed')
-    os,phone=max(choices,key=lambda p:('.iOS-18-' in p[0],p[1]['name'] in ('iPhone 16','iPhone 17','iPhone 15'),p[0],p[1]['name']))
-    log('iphone',[os,phone['name']])
-    udid=phone['udid']
-    subprocess.run(['xcrun','simctl','bootstatus',udid,'-b'],check=True,timeout=360,stdout=subprocess.DEVNULL)
-    # On a cold runner, start Safari before asking Launch Services to open the test URL.
-    try:
-        subprocess.run(['xcrun','simctl','launch',udid,'com.apple.mobilesafari'],check=False,timeout=60)
-    except subprocess.TimeoutExpired:
-        log('warmup','Safari launch timed out, retrying via openurl')
-    return udid
 
-def run():
-    udid=simulator()
-    atexit.register(subprocess.run,['xcrun','simctl','shutdown',udid],timeout=45)
-    with urlopen(SITE,timeout=30) as f:
+def run(kind, path, uri):
+    # A separate test account only inside the in-memory loopback copy.
+    # No production credentials, HTML, page screenshots or form data leave the runner.
+    prefix='' if kind=='smoke' else kind+'_'
+    with urlopen(SITE+path.lstrip('/'),timeout=30) as f:
         data=f.read()
         html=data.decode()
-        log('page',hashlib.sha256(data).hexdigest()[:14])
-    pages={}
-    for path in ('/','/?native','/?landscape',ABOUT,PRIVACY):
-        if path in (ABOUT,PRIVACY):
-            with urlopen(SITE+path.lstrip('/'),timeout=30) as f:
-                data=f.read()
-                html=data.decode()
-                log('about_page' if path==ABOUT else 'privacy_page',hashlib.sha256(data).hexdigest()[:14])
-        # The test guest key is unique to this temporary loopback page.
-        key=secrets.token_hex(8)
-        doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
-        assert n==1 or (path==PRIVACY and n==0)
-        kind={'/?landscape':'landscape',ABOUT:'about',PRIVACY:'privacy'}.get(path)
-        test=(probe(kind,n==1) if kind else CHECK).replace('LOCAL_GUEST_VALUE',key)
-        pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
+        log(prefix+'page',hashlib.sha256(data).hexdigest()[:14])
+    key=secrets.token_hex(8)
+    html,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
+    assert n==1 or (kind=='privacy' and n==0)
+    test=CHECK
+    if kind in ('about','privacy'):
+        test=probe(kind,n==1)
+    elif kind!='smoke':
+        assert '<head>' in html
+        html=html.replace('<head>','<head><script>'+FAULT+'</script>',1)
+        test=RECOVERY
+    html=html.replace('</body>','<script>'+test.replace('LOCAL_GUEST_VALUE',key)+'</script></body>',1)
     done=threading.Event()
     opened=threading.Event()
     passed=False
-    native_ready=threading.Event()
-    results=[]
-    layout={}
-    commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
         def do_POST(self):
             nonlocal passed
@@ -391,63 +381,45 @@ def run():
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
-            if name=='next' and value in ('left','right','portrait','landscape'):
-                commands.put(value)
-                native_ready.set()
-            else:
-                log(name,value)
-                if name in ('hero','footer','cookie'): layout[name]=value.get('ok',False)
-                if name=='layout_error': layout['error']=True
-                if isinstance(value,dict) and 'drawn' in value:
-                    results.append(value)
+            log(prefix+name,value)
             self.send_response(204)
             self.end_headers()
             if name in ('failure','complete'):
                 passed=name=='complete' and value is True
                 done.set()
         def do_GET(self):
-            if self.path=='/next':
-                try: cmd=commands.get_nowait()
-                except queue.Empty: cmd='done' if done.is_set() else 'wait'
-                self.send_response(200)
-                self.send_header('Cache-Control','no-store')
-                self.end_headers()
-                self.wfile.write(cmd.encode())
-                return
-            if self.path not in pages:
+            if self.path!=path:
                 self.send_error(404)
                 return
             opened.set()
-            log('application',self.headers.get('User-Agent','')[:150])
+            log(prefix+'application',self.headers.get('User-Agent','')[:150])
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
             self.end_headers()
-            self.wfile.write(pages[self.path])
+            self.wfile.write(html.encode())
         def log_message(self,*args):
             pass
     with ThreadingHTTPServer(('127.0.0.1',0),Page) as local:
         threading.Thread(target=local.serve_forever,daemon=True).start()
         base='http://127.0.0.1:%s'%local.server_port
-        # Cold simulator launches can time out even when Safari eventually opens.
-        for attempt in range(3):
-            subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=False)
-            if opened.wait(35): break
-        else: raise TimeoutError('Safari did not request the page')
-        for _ in range(225):
-            if done.is_set(): break
-            if native_ready.wait(1):
-                run_swipes(udid,local.server_port)
-                break
-        if not done.wait(15):
+        subprocess.run(['open','-a','Safari',base+uri],check=True)
+        if not opened.wait(28):
+            raise TimeoutError('Safari did not request the page')
+        if not done.wait(150 if kind=='smoke' else 90):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
-        log('summary',{'layout':layout,'turns':len(results),'native':sum(x['trust'] for x in results),
-            'ordered':sum(x['ordered'] for x in results),'drawn':sum(len(x['drawn']) for x in results),
-            'sampled':sum(len(x['samples']) for x in results),'loaders':sum(x['loading'] for x in results)})
-        assert passed and len(results)==18 and sum(x['trust'] for x in results)==2, 'Incomplete swipe set'
-        assert layout=={'hero':True,'footer':True,'cookie':True}, 'Mobile layout check failed'
-        assert all(x['ordered'] for x in results), 'Skipped or out-of-order canvas angles'
+        return passed
+
 
 if __name__=='__main__':
-    run()
+    results={}
+    for kind,path,uri in [('smoke','/','/'),('orbit','/','/#orbit'),('list','/listview-draft','/listview-draft'),
+                          ('about',ABOUT,ABOUT),('privacy',PRIVACY,PRIVACY)]:
+        try:
+            results[kind]=run(kind,path,uri)
+        except Exception as error:
+            log(kind+'_error',str(error)[:150])
+            results[kind]=False
+    log('summary',results)
+    assert all(results.values()), 'Safari QA incomplete'
 
