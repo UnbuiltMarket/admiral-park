@@ -12,9 +12,12 @@ function adapter(fetch=()=>Promise.reject(new Error('Unexpected fetch')),extra={
 test('orbit JSON retains all 69 canonical units, honest nulls and floorplan crop metadata without room lists',()=>{
  const api=adapter(),parsed=api.parseOrbitApartmentDataset(dataset);
  assert.equal(parsed.apartments.length,69);assert.equal(new Set(parsed.apartments.map(item=>item.id)).size,69);
- const sold=parsed.apartments.find(item=>item.id==='B105'),unknown=parsed.apartments.find(item=>item.id==='A201'),sample=parsed.apartments.find(item=>item.id==='A001');
- assert.equal(sold.status,'sold');assert.equal(unknown.rooms,null);assert.equal(unknown.areaGarden,null);
- assert.equal(sample.areaInterior,68.67);assert.equal(sample.areaTerrace,39);
+ const byId=new Map(parsed.apartments.map(item=>[item.id,item]));
+ for(const id of ['A101','A107','B105'])assert.equal(byId.get(id).status,'sold',id);
+ assert.equal(byId.get('B006').status,'under_negotiation');
+ const unknown=byId.get('A201'),sample=byId.get('A001');
+ assert.equal(unknown.rooms,null);assert.equal(unknown.areaGarden,null);assert.equal(unknown.orientation,'ÉNY');
+ assert.equal(sample.areaInterior,68.8);assert.equal(sample.areaTerrace,39);
  assert.equal(/"(?:price|currency|priceIncludesVat|priceDefinition)"\s*:/.test(JSON.stringify(dataset)),false,'Public data contains monetary fields');
  assert.equal(sample.maskColor,'#2080E0');assert.equal(parsed.apartments.filter(item=>/^#[0-9A-F]{6}$/.test(item.maskColor)).length,69);
  assert.ok(!JSON.stringify(parsed).includes('roomList'));assert.ok(!JSON.stringify(parsed).includes('markers'));assert.ok(!JSON.stringify(parsed).includes('original.png'));
