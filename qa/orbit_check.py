@@ -119,7 +119,7 @@ try{
   }
   await send(tag('finish'),sample());
   if(!native)location.replace('/?native#orbit');
-  else await send('complete',true);
+  else location.replace('/?landscape');
 }catch(error){await send('failure',[String(error).slice(0,125),sample()]);}
 })();
 """
@@ -145,6 +145,8 @@ final class Swipes: XCTestCase {
             let (response, _) = try await URLSession.shared.data(for: request)
             let cmd = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             switch cmd {
+            case "landscape": XCUIDevice.shared.orientation = .landscapeLeft
+            case "portrait": XCUIDevice.shared.orientation = .portrait
             case "done": return
             case "wait": try await Task.sleep(nanoseconds: 150_000_000)
             case "left": right.press(forDuration: 0.035, thenDragTo: left)
@@ -226,6 +228,115 @@ def run_swipes(udid, port):
 
 
 
+
+import sys
+COOKIE = sys.argv[1] if __name__=='__main__' and len(sys.argv)>1 else 'https://framerusercontent.com/assets/y7FeFe6DVAkLZECUz3EYNuU2Bo.pdf'
+ABOUT = '/bemutato-draft'
+PRIVACY = '/adatkezelesitajekoztato'
+
+def probe(kind,gated):
+    return (LAYOUT.replace('KIND_NAME',json.dumps(kind)).replace('HAS_GATE',json.dumps(gated))
+            .replace('EXPECTED_COOKIE',json.dumps(COOKIE).replace('<',r'\u003c')))
+
+LAYOUT = r"""
+(async()=>{
+  const send=(name,value)=>fetch('/observations',{method:'POST',body:JSON.stringify([name,value])});
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const wait=async(label,get,limit=25000)=>{
+    const start=performance.now();
+    do{const v=get();if(v)return v;await sleep(125)}while(performance.now()-start<limit);
+    throw Error(label);
+  };
+  const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(Math.round)};
+  function shown(e){
+    if(!e||!e.getBoundingClientRect().width||!e.getBoundingClientRect().height)return false;
+    for(let n=e;n;n=n.parentElement){
+      const style=getComputedStyle(n);
+      if(style.visibility!=='visible'||style.opacity==='0')return false;
+    }
+    return true;
+  }
+  const visible=s=>[...document.querySelectorAll(s)].filter(shown);
+  const viewport=()=>[innerWidth,innerHeight,document.documentElement.scrollWidth];
+  const mobile=true,kind=KIND_NAME;
+  const destination=a=>{
+    const url=new URL(a.getAttribute('href'),location.href);
+    if(url.origin===location.origin)return new URL(url.pathname+url.search+url.hash,'https://admiralpark.hu/').href;
+    return url.href;
+  };
+  const hit=(el,r)=>el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  try{
+    if(HAS_GATE){
+      const input=await wait('guest screen',()=>document.querySelector('#admiral-guest-gate input'));
+      input.value='LOCAL_GUEST_VALUE';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.closest('form').requestSubmit();
+      await wait('guest entry',()=>!document.querySelector('#admiral-guest-gate'));
+    }
+    await document.fonts.ready;
+    await sleep(900);
+    if(kind==='landscape'){
+      await wait('hero ready',()=>visible('[data-admiral-homepage][data-journey-input-ready="true"]').length);
+      await send('next','landscape');
+      await wait('landscape rotation',()=>innerWidth>innerHeight);
+      await sleep(7600);
+      const hero=visible('[data-admiral-homepage]')[0];
+      const text=visible('[data-ap-lake-caption]')[0];
+      const date=visible('[data-framer-name="Handover date glass"]')[0];
+      const cue=visible('[data-phone-journey-cue="opening"],[data-framer-name^="SEQ01 scroll"]')[0];
+      const icon=cue&&[...cue.querySelectorAll('div,span,svg')].find(e=>{
+        const b=e.getBoundingClientRect();return b.width>=15&&b.width<=65&&b.height>=24&&shown(e)
+      })||cue;
+      const range=document.createRange();
+      if(text)range.selectNodeContents(text);
+      const lines=text?[...range.getClientRects()].filter(r=>r.width&&r.height):[];
+      const badge=date?.getBoundingClientRect(),arrow=icon?.getBoundingClientRect();
+      const intersects=(a,b)=>!!a&&!!b&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1&&Math.min(a.right,b.right)>Math.max(a.left,b.left)+1;
+      const inside=r=>r.left>=-1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1;
+      const full=!!hero&&Math.abs(hero.getBoundingClientRect().width-innerWidth)<=2&&Math.abs(hero.getBoundingClientRect().left)<=2;
+      const overlaps={textDate:lines.some(r=>intersects(r,badge)),textCue:lines.some(r=>intersects(r,arrow)),dateCue:intersects(badge,arrow)};
+      const ok=!document.hidden&&full&&lines.length>0&&!!badge&&!!arrow&&[...lines,badge,arrow].every(inside)&&!Object.values(overlaps).some(Boolean);
+      await send('hero',{viewport:viewport(),root:rect(hero),caption:rect(text),date:rect(date),cue:rect(icon),overlaps,full,ok});
+      await send('next','portrait');
+      await wait('portrait rotation',()=>innerWidth<innerHeight);
+      await sleep(650);
+      if(!ok)throw Error('landscape hero layout');
+    }
+    if(kind==='about'){
+      if(mobile)await wait('portrait about',()=>innerHeight>innerWidth);
+      await wait('about contact',()=>visible('a[href*="contact-page-draft"]').length>=2);
+      await sleep(1200);
+      for(const ms of [2200,800]){
+        scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
+        await sleep(ms);
+      }
+      const cta=visible('a[href*="contact-page-draft"]').filter(a=>/Kapcsolatfelvétel/i.test(a.innerText))
+        .sort((a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().top)[0];
+      const b=cta.getBoundingClientRect();
+      const samples=[.25,.5,.75].map(y=>cta.contains(document.elementFromPoint(b.left+b.width/2,b.top+y*b.height)));
+      const remaining=Math.round(document.documentElement.scrollHeight-innerHeight-scrollY);
+      const ok=!document.hidden&&remaining<=3&&b.width>175&&b.top>=0&&b.bottom<=innerHeight+1&&samples.every(Boolean);
+      await send('footer',{viewport:viewport(),box:rect(cta),remaining,samples,href:destination(cta),ok});
+      if(!ok)throw Error('footer contact hit test');
+    }
+    if(kind==='privacy'){
+      const expected=EXPECTED_COOKIE;
+      const link=await wait('cookie notice link',()=>visible('a[href]').find(e=>/Sütikezelési\s+Tájékoztató/i.test(e.innerText)));
+      link.scrollIntoView({block:'center',behavior:'instant'});
+      await sleep(800);
+      const href=destination(link);
+      const tappable=[...link.getClientRects()].some(r=>r.width>0&&r.height>0&&hit(link,r));
+      const ok=!document.hidden&&tappable&&href===new URL(expected,'https://admiralpark.hu/').href;
+      await send('cookie',{viewport:viewport(),box:rect(link),label:link.innerText.trim(),href,tappable,ok});
+      if(!ok)throw Error('cookie notice destination or hit target');
+    }
+  }catch(error){await send('layout_error',[kind,String(error).slice(0,125),viewport()]);}
+  if(kind==='landscape')location.replace('/bemutato-draft');
+  else if(kind==='about')location.replace('/adatkezelesitajekoztato');
+  else await send('complete',true);
+})();
+"""
+
 def log(name,data):
     print("OBS",name,json.dumps(data,ensure_ascii=True),flush=True)
 
@@ -252,18 +363,25 @@ def run():
         html=data.decode()
         log('page',hashlib.sha256(data).hexdigest()[:14])
     pages={}
-    for path in ('/','/?native'):
+    for path in ('/','/?native','/?landscape',ABOUT,PRIVACY):
+        if path in (ABOUT,PRIVACY):
+            with urlopen(SITE+path.lstrip('/'),timeout=30) as f:
+                data=f.read()
+                html=data.decode()
+                log('about_page' if path==ABOUT else 'privacy_page',hashlib.sha256(data).hexdigest()[:14])
         # The test guest key is unique to this temporary loopback page.
         key=secrets.token_hex(8)
         doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
-        assert n==1 and 'admiralFirstFlight' in doc
-        test=CHECK.replace('LOCAL_GUEST_VALUE',key)
+        assert n==1 or (path==PRIVACY and n==0)
+        kind={'/?landscape':'landscape',ABOUT:'about',PRIVACY:'privacy'}.get(path)
+        test=(probe(kind,n==1) if kind else CHECK).replace('LOCAL_GUEST_VALUE',key)
         pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
     done=threading.Event()
     opened=threading.Event()
     passed=False
     native_ready=threading.Event()
     results=[]
+    layout={}
     commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -273,11 +391,13 @@ def run():
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
-            if name=='next' and value in ('left','right'):
+            if name=='next' and value in ('left','right','portrait','landscape'):
                 commands.put(value)
                 native_ready.set()
             else:
                 log(name,value)
+                if name in ('hero','footer','cookie'): layout[name]=value.get('ok',False)
+                if name=='layout_error': layout['error']=True
                 if isinstance(value,dict) and 'drawn' in value:
                     results.append(value)
             self.send_response(204)
@@ -321,10 +441,11 @@ def run():
         if not done.wait(15):
             raise TimeoutError('No completion message from the local Safari fixture')
         local.shutdown()
-        log('summary',{'turns':len(results),'native':sum(x['trust'] for x in results),
+        log('summary',{'layout':layout,'turns':len(results),'native':sum(x['trust'] for x in results),
             'ordered':sum(x['ordered'] for x in results),'drawn':sum(len(x['drawn']) for x in results),
             'sampled':sum(len(x['samples']) for x in results),'loaders':sum(x['loading'] for x in results)})
         assert passed and len(results)==18 and sum(x['trust'] for x in results)==2, 'Incomplete swipe set'
+        assert layout=={'hero':True,'footer':True,'cookie':True}, 'Mobile layout check failed'
         assert all(x['ordered'] for x in results), 'Skipped or out-of-order canvas angles'
 
 if __name__=='__main__':
