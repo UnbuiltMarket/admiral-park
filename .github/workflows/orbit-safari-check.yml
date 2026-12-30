@@ -6,21 +6,21 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-15-intel
-    timeout-minutes: 18
+    runs-on: macos-26-intel
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           sparse-checkout: qa
           sparse-checkout-cone-mode: false
-      - name: Compare 31-frame swipe pacing on iPhone Simulator
+      - name: Check the desktop tour, eight turns and automatic 429 recovery on both pages
         run: |
           set -euo pipefail
           sw_vers
           uname -m
-          if [ -d /Applications/Xcode_16.4.app ]; then
-            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
-          fi
-          xcodebuild -version
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+          defaults write -g reduceMotion -bool false
+          /usr/bin/safaridriver --version
           python3 -u qa/orbit_check.py
