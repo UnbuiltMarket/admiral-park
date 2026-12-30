@@ -1,4 +1,7 @@
-"""Check the published phone viewer in Mobile Safari. No application module is patched."""
+"""Time the first sequence after an immediate gesture and after the full opening cue in Safari.
+Each job has its own new host. First visit is cold. Reverse order on a second visit.
+Only the local test entry and timing probes differ from the live HTML.
+"""
 import atexit
 import queue
 import tempfile
@@ -13,118 +16,122 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import urlopen
 
 SITE = 'https://admiralpark.hu/'
+
+import sys
 CHECK = r"""
 (async function(){
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function send(name,value){
-  await fetch('/observations',{method:'POST',body:JSON.stringify([name,value])});
-}
-const root=()=>[...document.querySelectorAll('[data-admiral-homepage]')].find(x=>x.offsetWidth);
-const info=()=>root()?.dataset||{};
-const sample=()=>{
-  const d=info(),p=root()?.querySelector('[data-orbit-floorplan]');
-  return {ms:Math.round(performance.now()),stage:d.homepageStage,state:d.orbitState,frame:d.orbitFrame,
-      downloaded:d.orbitReady,decoded:d.orbitBuffered,hover:d.orbitMaskHovered,mask:d.orbitMaskState,
-      loader:!!root()?.querySelector('[data-journey-loading]'),plan:p?.alt,width:p?.naturalWidth,
-      format:p?.currentSrc.split('.').pop().split('?')[0],surface:d.orbitBeautySurface,hidden:document.hidden};
-};
-const wait=async(label,get,timeout=25000)=>{
-  const t=performance.now();
-  do{const result=get();if(result)return result;await sleep(60)}while(performance.now()-t<timeout);
-  throw Error(label);
-};
-
-
-const native=location.search==='?native';
-const tag=k=>(native?'current_':'rapid_current_')+k;
+const now=()=>Math.round(performance.now()), pause=ms=>new Promise(r=>setTimeout(r,ms));
+const send=(name,v)=>fetch('/observations',{method:'POST',body:JSON.stringify([name,v])});
+const phone=PHONE_MODE,mode=MODE_NAME,trial=TRIAL_NO,trusted=mode==='swipe',delayed=mode!=='early';
+const root=()=>[...document.querySelectorAll('[data-admiral-homepage]')].find(e=>e.offsetWidth);
+const stage=()=>root()?.dataset.homepageStage;
+const video=()=>root()?.querySelector('video[data-admiral-hero-video]');
+const wait=async (name,p,ms=20000)=>{const end=now()+ms;do{const x=p();if(x)return x;await pause(24)}while(now()<end);throw Error(name)};
+const result={trial,mode,phone,view:[innerWidth,innerHeight],loader:false};
+let active=true,started=false,touchY;
 try{
-  await send(tag('browser'),[navigator.userAgent,innerWidth,innerHeight,navigator.maxTouchPoints,matchMedia('(prefers-reduced-motion: reduce)').matches]);
-  const input=await wait('local fixture',()=>document.querySelector('#admiral-guest-gate input'));
-  input.value='LOCAL_GUEST_VALUE';
-  input.dispatchEvent(new Event('input',{bubbles:true}));
-  input.closest('form').requestSubmit();
-  await wait('viewer',()=>info().homepageStage==='orbit'&&info().orbitState==='checkpoint',55000);
-  const viewer=root(), d=viewer.dataset, now=()=>performance.now();
-  const cache=()=>new Set(d.orbitResidentFrames.split(',').filter(Boolean).map(Number));
-  const idle=()=>d.orbitState==='checkpoint'&&d.orbitLocked==='false'&&d.orbitSuspended==='false';
-  const warm=()=>idle()&&+d.orbitReady===120&&+d.orbitBuffered===31&&cache().size===31;
-  await send(tag('entry'),{...sample(),cap:d.orbitCacheLimit,blend:d.orbitFrameBlend});
-  if(+d.orbitCacheLimit!==31||matchMedia('(prefers-reduced-motion: reduce)').matches)
-    throw Error('unexpected buffer or reduced motion');
-  await wait('all 120 with 31 decoded',warm,55000);
-  await sleep(500);
-  const box=viewer.querySelector('[data-orbit-render-canvas]').getBoundingClientRect();
-  const y=Math.round(box.y+box.height/2);
-  await send(tag('ready'),{...sample(),y,cache:[...cache()]});
-  function dispatch(dir){
-    const x=innerWidth*(dir>0 ? .69 : .31),target=document.elementFromPoint(x,y);
-    function touch(type,u){
-      const e=new Event(type,{bubbles:true,cancelable:true,composed:true});
-      const p={clientX:x-u*dir*innerWidth*.38,clientY:y,identifier:7,target};
-      Object.assign(e,{touches:type==='touchend'?[]:[p],changedTouches:[p]});
-      target.dispatchEvent(e);
+ const sample=v=>v?[v.readyState,Math.round(v.currentTime*1000),v.paused]:null;
+ const input=await wait('guest',()=>document.querySelector('#admiral-guest-gate input'));
+ input.value='LOCAL_GUEST_VALUE';
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+ result.guest=now();
+ input.closest('form').requestSubmit();
+ await wait('opening',()=>!document.querySelector('#admiral-guest-gate')&&root()?.dataset.journeyInputReady==='true'&&stage()==='opening',45000);
+ result.ready=now();
+ result.initial=sample(video());
+ result.offset=scrollY;
+ if(delayed){
+   await wait('typed caption',()=>document.querySelector('[data-ap-typed]')&&!document.querySelector('[data-ap-typing]'));
+   result.typed=now();
+   await wait('revealed cue',()=>{
+    const selector=phone?'[data-phone-journey-cue="opening"]':'[data-framer-name^="SEQ01 scroll"]';
+    for(const cue of document.querySelectorAll(selector+' .admiral-scroll-cue')){
+     if(!cue.offsetWidth||!cue.offsetHeight)continue;
+     const b=cue.getBoundingClientRect();
+     if(b.top<0||b.top>=innerHeight) continue;
+     if(cue.getAnimations().some(a=>a.animationName==='ap-cue-intro'&&a.playState!=='finished'))continue;
+     const style=getComputedStyle(cue);
+     if(style.visibility==='visible'&&Number(style.opacity)>.98&&now()-result.typed>=650)return true;
     }
-    touch('touchstart',0);
-    let i=0;
-    function move(){
-      touch('touchmove',++i/8);
-      if(i<8)requestAnimationFrame(move);else touch('touchend',1);
-    }
-    requestAnimationFrame(move);
-  }
-  for(const [label,dir] of [['left',1],['right',-1]]){
-    await wait('restore',warm);
-    for(let n=0;n<(native?1:8);n++){
-      await wait('ready',native||n<4?warm:idle);
-      const start=+d.orbitFrame,route=Array.from({length:15},(_,j)=>(start+dir*(j+1)+120)%120);
-      const target=route[14],drawn=[],samples=[],times=[];
-      let point,trigger,end,trust,buffer,ready,raf,loading=false;
-      function watch(e){
-        const p=e.touches[0];
-        if(e.type==='touchstart'){
-          point=p;trust=e.isTrusted;
-          if(native)void send(tag('finger_'+label),[p.clientX,p.clientY,trust]);
-          const c=cache();buffer=c.size;ready=route.filter(v=>c.has(v)).length;
-        }
-        if(e.type==='touchmove'&&point&&trigger===undefined&&Math.abs(p.clientX-point.clientX)>=12)trigger=now();
-        if(e.type==='touchend'||e.type==='touchcancel')end=now();
-      }
-      const events=['touchstart','touchmove','touchend','touchcancel'];
-      for(const type of events)document.addEventListener(type,watch,true);
-      function record(){
-        const k=+d.orbitFrameFrom;
-        if(route.includes(k)&&k!==drawn.at(-1)){drawn.push(k);times.push(now());}
-      }
-      function sampleFrame(){
-        const k=+d.orbitFrameFrom;
-        if(route.includes(k)&&k!==samples.at(-1))samples.push(k);
-        raf=requestAnimationFrame(sampleFrame);
-      }
-      const obs=new MutationObserver(record);
-      obs.observe(viewer,{attributes:true,attributeFilter:['data-orbit-frame-from']});
-      raf=requestAnimationFrame(sampleFrame);
-      if(native)await send('next',label);else dispatch(dir);
-      await wait('swipe '+label+n,()=>{
-        if(viewer.querySelector('[data-journey-loading="orbit"]'))loading=true;
-        return end!==undefined&&idle()&&+d.orbitFrame===target;
-      },native?570000:35000);
-      await new Promise(r=>requestAnimationFrame(r));
-      obs.disconnect();cancelAnimationFrame(raf);
-      for(const type of events)document.removeEventListener(type,watch,true);
-      if(!trigger||trust!==native||document.hidden||drawn.at(-1)!==target)throw Error('touch or endpoint mismatch');
-      const ms=times.map(v=>Math.round(v-trigger));
-      const ordered=drawn.length===route.length&&drawn.every((k,j)=>k===route[j]);
-      await send(tag(label+n),{start,target,trust,buffer,ready,drawn,samples,ms,release:Math.round(end-trigger),loading,ordered});
-    }
-  }
-  await send(tag('finish'),sample());
-  if(!native)location.replace('/?native#orbit');
-  else location.replace('/?landscape');
-}catch(error){await send('failure',[String(error).slice(0,125),sample()]);}
+   });
+   result.cue=now();
+ }
+ const v=video();
+ if(!v||document.hidden||stage()!=='opening')throw Error('missing visible opening video');
+ result.before=sample(v);result.rfvc=!!v.requestVideoFrameCallback;
+ const start=()=>{if(started)return;started=true;result.intent=now()};
+ let frameTime=0;
+ const watch=new WeakSet();
+ function hook(el){
+   if(!el||watch.has(el)||!el.requestVideoFrameCallback)return;
+   watch.add(el);
+   const frame=(clock,m)=>{
+     if(!active)return;
+     if(started&&m.mediaTime>.001&&!el.paused&&!el.seeking&&el===video()&&stage()==='approach'){
+       result.frame??=now();frameTime=m.mediaTime;
+     }
+     if(!result.visible)el.requestVideoFrameCallback(frame);
+   };
+   el.requestVideoFrameCallback(frame);
+ }
+ hook(v);
+ const event=e=>{
+   if(!started||e.target!==video()||stage()!=='approach')return;
+   result[e.type]??=now();
+ };
+ for(const name of ['playing','waiting','play'])document.addEventListener(name,event,true);
+ const observer=new MutationObserver(()=>{if(started&&stage()==='approach')result.accepted??=now()});
+ observer.observe(root(),{attributes:true,attributeFilter:['data-homepage-stage']});
+ function measure(){
+   if(!active)return;
+   if(started&&stage()==='approach'){
+     const el=video();hook(el);
+     result.accepted??=now();
+     const loading=root().querySelector('[data-journey-loading]');
+     if(loading&&loading.offsetWidth&&+getComputedStyle(loading).opacity>.05){result.loader=true;result.loaderStart??=now()-result.intent;result.loaderLast=now()-result.intent;}
+     if(el&&!el.paused&&!el.seeking&&el.currentTime>.001&&el.offsetWidth){
+       if(frameTime>0||!el.requestVideoFrameCallback){
+         const opacity=+getComputedStyle(el).opacity;
+         if(opacity>.01)result.visible??=now();
+         if(opacity>.9)result.full??=now();
+       }
+     }
+   }
+   requestAnimationFrame(measure);
+ }
+ requestAnimationFrame(measure);
+ if(trusted){
+   addEventListener('touchstart',e=>{touchY=e.touches[0]?.clientY;result.down=now();result.trusted=e.isTrusted},{capture:true,passive:true});
+   addEventListener('touchmove',e=>{if(touchY-e.touches[0]?.clientY>=28)start()},{capture:true,passive:true});
+   await send('next','up');
+ }else{
+   const clientX=Math.floor(innerWidth*.52),clientY=Math.floor(innerHeight*.48);
+   const target=document.elementFromPoint(clientX,clientY)||root();
+   if(phone){
+     const fire=(type,y)=>{
+       const touch={clientX,clientY:y,identifier:1,target},points=type==='touchend'?[]:[touch];
+       const e=new Event(type,{bubbles:true,cancelable:true,composed:true});
+       Object.assign(e,{touches:points,targetTouches:points,changedTouches:[touch]});
+       target.dispatchEvent(e);
+     };
+     fire('touchstart',clientY); start();fire('touchmove',clientY-100);fire('touchend',clientY-100);
+   }else{
+     start();target.dispatchEvent(new WheelEvent('wheel',{clientX,clientY,deltaY:235,bubbles:true,cancelable:true}));
+   }
+ }
+ await wait('input',()=>started,16000);
+ await wait('first sequence',()=>stage()==='building',36000);
+ result.arrival=now();active=false;observer.disconnect();
+ for(const k of ['accepted','playing','frame','visible','full','arrival'])if(result[k]!=null)result[k+'Ms']=result[k]-result.intent;
+ result.openToInput=result.intent-result.guest;
+ if(result.visible)result.openToVisible=result.visible-result.guest;
+ result.hidden=document.hidden;
+ if(!result.playing||result.hidden)throw Error('unconfirmed playback');
+}catch(e){active=false;result.error=String(e).slice(0,120);result.stage=stage();result.y=scrollY}
+await send('trial'+trial,result);
+NEXT_STEP
 })();
 """
-
-# Use XCUITest after the scripted laps so Xcode compilation cannot influence them.
 _SWIPES = r"""
 import Foundation
 import XCTest
@@ -138,19 +145,16 @@ final class Swipes: XCTestCase {
         let endpoint = URL(string: "http://localhost:PORT/next")!
         let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         let deadline = Date().addingTimeInterval(275)
-        let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.38))
-        let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.38))
+        let left = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.52))
+        let right = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.30))
         print("Safari active",safari.state.rawValue)
         while Date() < deadline {
             let (response, _) = try await URLSession.shared.data(for: request)
             let cmd = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             switch cmd {
-            case "landscape": XCUIDevice.shared.orientation = .landscapeLeft
-            case "portrait": XCUIDevice.shared.orientation = .portrait
             case "done": return
-            case "wait": try await Task.sleep(nanoseconds: 150_000_000)
-            case "left": right.press(forDuration: 0.035, thenDragTo: left)
-            case "right": left.press(forDuration: 0.035, thenDragTo: right)
+            case "wait": try await Task.sleep(nanoseconds: 80_000_000)
+            case "up": left.press(forDuration: 0.035, thenDragTo: right)
             default: XCTFail("Unexpected swipe command"); return
             }
         }
@@ -229,113 +233,6 @@ def run_swipes(udid, port):
 
 
 
-import sys
-COOKIE = sys.argv[1] if __name__=='__main__' and len(sys.argv)>1 else 'https://framerusercontent.com/assets/y7FeFe6DVAkLZECUz3EYNuU2Bo.pdf'
-ABOUT = '/bemutato-draft'
-PRIVACY = '/adatkezelesitajekoztato'
-
-def probe(kind,gated):
-    return (LAYOUT.replace('KIND_NAME',json.dumps(kind)).replace('HAS_GATE',json.dumps(gated))
-            .replace('EXPECTED_COOKIE',json.dumps(COOKIE).replace('<',r'\u003c')))
-
-LAYOUT = r"""
-(async()=>{
-  const send=(name,value)=>fetch('/observations',{method:'POST',body:JSON.stringify([name,value])});
-  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-  const wait=async(label,get,limit=25000)=>{
-    const start=performance.now();
-    do{const v=get();if(v)return v;await sleep(125)}while(performance.now()-start<limit);
-    throw Error(label);
-  };
-  const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(Math.round)};
-  function shown(e){
-    if(!e||!e.getBoundingClientRect().width||!e.getBoundingClientRect().height)return false;
-    for(let n=e;n;n=n.parentElement){
-      const style=getComputedStyle(n);
-      if(style.visibility!=='visible'||style.opacity==='0')return false;
-    }
-    return true;
-  }
-  const visible=s=>[...document.querySelectorAll(s)].filter(shown);
-  const viewport=()=>[innerWidth,innerHeight,document.documentElement.scrollWidth];
-  const mobile=true,kind=KIND_NAME;
-  const destination=a=>{
-    const url=new URL(a.getAttribute('href'),location.href);
-    if(url.origin===location.origin)return new URL(url.pathname+url.search+url.hash,'https://admiralpark.hu/').href;
-    return url.href;
-  };
-  const hit=(el,r)=>el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
-  try{
-    if(HAS_GATE){
-      const input=await wait('guest screen',()=>document.querySelector('#admiral-guest-gate input'));
-      input.value='LOCAL_GUEST_VALUE';
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-      input.closest('form').requestSubmit();
-      await wait('guest entry',()=>!document.querySelector('#admiral-guest-gate'));
-    }
-    await document.fonts.ready;
-    await sleep(900);
-    if(kind==='landscape'){
-      await wait('hero ready',()=>visible('[data-admiral-homepage][data-journey-input-ready="true"]').length);
-      await send('next','landscape');
-      await wait('landscape rotation',()=>innerWidth>innerHeight);
-      await sleep(7600);
-      const hero=visible('[data-admiral-homepage]')[0];
-      const text=visible('[data-ap-lake-caption]')[0];
-      const date=visible('[data-framer-name="Handover date glass"]')[0];
-      const cue=visible('[data-phone-journey-cue="opening"],[data-framer-name^="SEQ01 scroll"]')[0];
-      const icon=cue&&[...cue.querySelectorAll('div,span,svg')].find(e=>{
-        const b=e.getBoundingClientRect();return b.width>=15&&b.width<=65&&b.height>=24&&shown(e)
-      })||cue;
-      const range=document.createRange();
-      if(text)range.selectNodeContents(text);
-      const lines=text?[...range.getClientRects()].filter(r=>r.width&&r.height):[];
-      const badge=date?.getBoundingClientRect(),arrow=icon?.getBoundingClientRect();
-      const intersects=(a,b)=>!!a&&!!b&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1&&Math.min(a.right,b.right)>Math.max(a.left,b.left)+1;
-      const inside=r=>r.left>=-1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1;
-      const full=!!hero&&Math.abs(hero.getBoundingClientRect().width-innerWidth)<=2&&Math.abs(hero.getBoundingClientRect().left)<=2;
-      const overlaps={textDate:lines.some(r=>intersects(r,badge)),textCue:lines.some(r=>intersects(r,arrow)),dateCue:intersects(badge,arrow)};
-      const ok=!document.hidden&&full&&lines.length>0&&!!badge&&!!arrow&&[...lines,badge,arrow].every(inside)&&!Object.values(overlaps).some(Boolean);
-      await send('hero',{viewport:viewport(),root:rect(hero),caption:rect(text),date:rect(date),cue:rect(icon),overlaps,full,ok});
-      await send('next','portrait');
-      await wait('portrait rotation',()=>innerWidth<innerHeight);
-      await sleep(650);
-      if(!ok)throw Error('landscape hero layout');
-    }
-    if(kind==='about'){
-      if(mobile)await wait('portrait about',()=>innerHeight>innerWidth);
-      await wait('about contact',()=>visible('a[href*="contact-page-draft"]').length>=2);
-      await sleep(1200);
-      for(const ms of [2200,800]){
-        scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
-        await sleep(ms);
-      }
-      const cta=visible('a[href*="contact-page-draft"]').filter(a=>/Kapcsolatfelvétel/i.test(a.innerText))
-        .sort((a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().top)[0];
-      const b=cta.getBoundingClientRect();
-      const samples=[.25,.5,.75].map(y=>cta.contains(document.elementFromPoint(b.left+b.width/2,b.top+y*b.height)));
-      const remaining=Math.round(document.documentElement.scrollHeight-innerHeight-scrollY);
-      const ok=!document.hidden&&remaining<=3&&b.width>175&&b.top>=0&&b.bottom<=innerHeight+1&&samples.every(Boolean);
-      await send('footer',{viewport:viewport(),box:rect(cta),remaining,samples,href:destination(cta),ok});
-      if(!ok)throw Error('footer contact hit test');
-    }
-    if(kind==='privacy'){
-      const expected=EXPECTED_COOKIE;
-      const link=await wait('cookie notice link',()=>visible('a[href]').find(e=>/Sütikezelési\s+Tájékoztató/i.test(e.innerText)));
-      link.scrollIntoView({block:'center',behavior:'instant'});
-      await sleep(800);
-      const href=destination(link);
-      const tappable=[...link.getClientRects()].some(r=>r.width>0&&r.height>0&&hit(link,r));
-      const ok=!document.hidden&&tappable&&href===new URL(expected,'https://admiralpark.hu/').href;
-      await send('cookie',{viewport:viewport(),box:rect(link),label:link.innerText.trim(),href,tappable,ok});
-      if(!ok)throw Error('cookie notice destination or hit target');
-    }
-  }catch(error){await send('layout_error',[kind,String(error).slice(0,125),viewport()]);}
-  if(kind==='landscape')location.replace('/bemutato-draft');
-  else if(kind==='about')location.replace('/adatkezelesitajekoztato');
-  else await send('complete',true);
-})();
-"""
 
 def log(name,data):
     print("OBS",name,json.dumps(data,ensure_ascii=True),flush=True)
@@ -355,99 +252,100 @@ def simulator():
         log('warmup','Safari launch timed out, retrying via openurl')
     return udid
 
+
 def run():
-    udid=simulator()
-    atexit.register(subprocess.run,['xcrun','simctl','shutdown',udid],timeout=45)
-    with urlopen(SITE,timeout=30) as f:
+    device, first = sys.argv[1:3]
+    assert device in ('iphone','mac') and first in ('early','cue')
+    phone=device=='iphone'
+    if phone:
+        udid=simulator()
+        atexit.register(subprocess.run,['xcrun','simctl','shutdown',udid],timeout=45)
+    with urlopen(SITE,timeout=45) as f:
         data=f.read()
-        html=data.decode()
-        log('page',hashlib.sha256(data).hexdigest()[:14])
+    html=data.decode()
+    log('page',hashlib.sha256(data).hexdigest()[:14])
+    order=[first,'cue' if first=='early' else 'early']
+    if phone:
+        order.append('swipe')
+    else:
+        order += [first,order[1]]
+    log('order',order)
     pages={}
-    for path in ('/','/?native','/?landscape',ABOUT,PRIVACY):
-        if path in (ABOUT,PRIVACY):
-            with urlopen(SITE+path.lstrip('/'),timeout=30) as f:
-                data=f.read()
-                html=data.decode()
-                log('about_page' if path==ABOUT else 'privacy_page',hashlib.sha256(data).hexdigest()[:14])
-        # The test guest key is unique to this temporary loopback page.
+    for i,mode in enumerate(order):
         key=secrets.token_hex(8)
         doc,n=re.subn(r'const digest = "[a-f0-9]{64}";', 'const digest = "'+hashlib.sha256(key.encode()).hexdigest()+'";',html)
-        assert n==1 or (path==PRIVACY and n==0)
-        kind={'/?landscape':'landscape',ABOUT:'about',PRIVACY:'privacy'}.get(path)
-        test=(probe(kind,n==1) if kind else CHECK).replace('LOCAL_GUEST_VALUE',key)
-        pages[path]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
-    done=threading.Event()
+        assert n==1
+        after="await send('complete',true);" if i==len(order)-1 else "location.replace('/?trial=%d');"%(i+1)
+        if i==1 and phone:
+            after="""await send('compile',true);
+while((await (await fetch('/ready',{cache:'no-store'})).text())!=='yes')await pause(300);
+"""+after
+        test=CHECK.replace('LOCAL_GUEST_VALUE',key).replace('PHONE_MODE',json.dumps(phone)).replace('MODE_NAME',json.dumps(mode)).replace('TRIAL_NO',str(i)).replace('NEXT_STEP',after)
+        pages['/?trial=%d'%i]=doc.replace('</body>','<script>'+test+'</script></body>',1).encode()
     opened=threading.Event()
-    passed=False
-    native_ready=threading.Event()
-    results=[]
-    layout={}
+    ready=threading.Event()
+    compile_test=threading.Event()
+    done=threading.Event()
+    results={}
     commands=queue.Queue()
     class Page(BaseHTTPRequestHandler):
         def do_POST(self):
-            nonlocal passed
             size=int(self.headers.get('Content-Length',0))
-            if self.path!='/observations' or self.headers.get('Origin')!=base or not 1<=size<=2000:
+            if self.path!='/observations' or self.headers.get('Origin')!=base or not 1<=size<=3500:
                 self.send_error(400)
                 return
             name,value=json.loads(self.rfile.read(size))
-            if name=='next' and value in ('left','right','portrait','landscape'):
-                commands.put(value)
-                native_ready.set()
-            else:
+            if name=='next' and value=='up':commands.put(value)
+            if name=='compile':compile_test.set()
+            if re.fullmatch('trial[0-3]',name):
                 log(name,value)
-                if name in ('hero','footer','cookie'): layout[name]=value.get('ok',False)
-                if name=='layout_error': layout['error']=True
-                if isinstance(value,dict) and 'drawn' in value:
-                    results.append(value)
+                results[name]=value
             self.send_response(204)
             self.end_headers()
-            if name in ('failure','complete'):
-                passed=name=='complete' and value is True
-                done.set()
+            if name=='complete':done.set()
         def do_GET(self):
+            kind='text/plain'
             if self.path=='/next':
+                ready.set()
                 try: cmd=commands.get_nowait()
                 except queue.Empty: cmd='done' if done.is_set() else 'wait'
-                self.send_response(200)
-                self.send_header('Cache-Control','no-store')
-                self.end_headers()
-                self.wfile.write(cmd.encode())
-                return
-            if self.path not in pages:
+                content=cmd.encode()
+            elif self.path=='/ready':
+                content=b'yes' if ready.is_set() else b'no'
+            elif self.path in pages:
+                opened.set()
+                log('application',self.headers.get('User-Agent','')[:160])
+                kind='text/html; charset=utf-8'
+                content=pages[self.path]
+            else:
                 self.send_error(404)
                 return
-            opened.set()
-            log('application',self.headers.get('User-Agent','')[:150])
             self.send_response(200)
-            self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Content-Type',kind)
+            self.send_header('Cache-Control','no-store')
             self.end_headers()
-            self.wfile.write(pages[self.path])
+            self.wfile.write(content)
         def log_message(self,*args):
             pass
     with ThreadingHTTPServer(('127.0.0.1',0),Page) as local:
         threading.Thread(target=local.serve_forever,daemon=True).start()
         base='http://127.0.0.1:%s'%local.server_port
-        # Cold simulator launches can time out even when Safari eventually opens.
-        for attempt in range(3):
-            subprocess.run(['xcrun','simctl','openurl',udid,base+'/#orbit'],check=False)
-            if opened.wait(35): break
-        else: raise TimeoutError('Safari did not request the page')
-        for _ in range(225):
-            if done.is_set(): break
-            if native_ready.wait(1):
-                run_swipes(udid,local.server_port)
-                break
-        if not done.wait(15):
-            raise TimeoutError('No completion message from the local Safari fixture')
+        url=base+'/?trial=0'
+        if phone:
+            for attempt in range(3):
+                subprocess.run(['xcrun','simctl','openurl',udid,url],check=False)
+                if opened.wait(35):break
+            else:raise TimeoutError('No Safari navigation')
+            if not compile_test.wait(210):raise TimeoutError('Initial visits')
+            run_swipes(udid,local.server_port)
+        else:
+            subprocess.run(['open','-a','Safari',url],check=True)
+        if not done.wait(40 if phone else 290):raise TimeoutError('Safari did not finish')
         local.shutdown()
-        log('summary',{'layout':layout,'turns':len(results),'native':sum(x['trust'] for x in results),
-            'ordered':sum(x['ordered'] for x in results),'drawn':sum(len(x['drawn']) for x in results),
-            'sampled':sum(len(x['samples']) for x in results),'loaders':sum(x['loading'] for x in results)})
-        assert passed and len(results)==18 and sum(x['trust'] for x in results)==2, 'Incomplete swipe set'
-        assert layout=={'hero':True,'footer':True,'cookie':True}, 'Mobile layout check failed'
-        assert all(x['ordered'] for x in results), 'Skipped or out-of-order canvas angles'
+    log('summary',{k:[v['mode'],v.get('playingMs'),v.get('visibleMs'),v.get('error')] for k,v in results.items()})
+    assert len(results)==len(order)
+    assert all(not v.get('error') and 'playingMs' in v for v in results.values())
+    if phone:assert results['trial2'].get('trusted')
 
 if __name__=='__main__':
     run()
-

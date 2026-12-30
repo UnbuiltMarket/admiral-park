@@ -1,4 +1,4 @@
-name: Check the published viewer in Safari
+name: Compare immediate and cue-timed Safari starts
 on:
   push:
     branches: [qa/safari-orbit-20261229]
@@ -6,7 +6,13 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-26
+    name: Safari ${{ matrix.device }} - ${{ matrix.first }} first
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [mac, iphone]
+        first: [early, cue]
+    runs-on: ${{ matrix.device == 'iphone' && 'macos-15' || 'macos-26-intel' }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -14,13 +20,20 @@ jobs:
           persist-credentials: false
           sparse-checkout: qa
           sparse-checkout-cone-mode: false
-      - name: Check iPhone Safari rotation, 31-frame viewer, footer and policy link
+      - name: Time the first sequence in Safari
         run: |
           set -euo pipefail
           sw_vers
           uname -m
-          if [ -d /Applications/Xcode_16.4.app ]; then
-            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+          if [ "${{ matrix.device }}" = "iphone" ]; then
+            if [ -d /Applications/Xcode_16.4.app ]; then
+              export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            fi
+            xcodebuild -version
+          else
+            defaults write com.apple.universalaccess reduceMotion -bool false
+            defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+            defaults write -g reduceMotion -bool false
+            /usr/bin/safaridriver --version
           fi
-          xcodebuild -version
-          python3 -u qa/orbit_check.py
+          python3 -u qa/orbit_check.py "${{ matrix.device }}" "${{ matrix.first }}"
